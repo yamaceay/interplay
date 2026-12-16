@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GameSpec",
+  "description": "A finite normal-form game as an LLM should emit it from a natural-language scenario. Payoffs may be exact numbers or [low, high] intervals when the user is unsure. Ordinal-only preferences can be encoded as ranks (higher = better).",
+  "type": "object",
+  "required": ["players", "strategies", "outcomes"],
+  "properties": {
+    "title": {"type": "string"},
+    "players": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+    "strategies": {
+      "type": "array",
+      "description": "strategies[i] = list of action names for players[i]",
+      "items": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+    },
+    "outcomes": {
+      "type": "array",
+      "description": "One entry per pure profile. Missing profiles are an error.",
+      "items": {
+        "type": "object",
+        "required": ["profile", "payoffs"],
+        "properties": {
+          "profile": {"type": "array", "items": {"type": "string"}, "description": "one action name per player, in player order"},
+          "payoffs": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {"type": "number"},
+                {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+              ]
+            },
+            "description": "one payoff per player; a [low, high] pair marks uncertainty"
+          },
+          "rationale": {"type": "string", "description": "why these payoffs -- shown back to the user for confirmation"}
+        }
+      }
+    },
+    "scale": {"enum": ["cardinal", "ordinal"], "default": "cardinal",
+              "description": "ordinal: only the ranking matters; the tool then restricts itself to pure-strategy dominance, which is invariant to re-scaling"},
+    "assumptions": {"type": "array", "items": {"type": "string"}}
+  }
+}

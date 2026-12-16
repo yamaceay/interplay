@@ -1,0 +1,15 @@
+{
+  "title": "Two cafés deciding on pricing (as an LLM might extract it from a story)",
+  "players": ["Café A", "Café B"],
+  "strategies": [["Premium", "Match", "Discount"], ["Premium", "Discount"]],
+  "outcomes": [
+    {"profile": ["Premium", "Premium"],   "payoffs": [6, 6]},
+    {"profile": ["Premium", "Discount"],  "payoffs": [2, 7]},
+    {"profile": ["Match", "Premium"],     "payoffs": [[3, 5.5], 5]},
+    {"profile": ["Match", "Discount"],    "payoffs": [[1.5, 3.5], 4], "rationale": "owner unsure how loyal regulars are"},
+    {"profile": ["Discount", "Premium"],  "payoffs": [7, 2]},
+    {"profile": ["Discount", "Discount"], "payoffs": [3, 3]}
+  ],
+  "scale": "cardinal",
+  "assumptions": ["one-shot decision", "payoffs = monthly profit in k EUR"]
+}

@@ -1,3 +1,7 @@
+import os
+
+import matplotlib
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.stats import multivariate_normal as mvn
@@ -8,16 +12,19 @@ plt.style.use('ggplot')
 
 np.set_printoptions(formatter={'all':lambda x: '%.3f' % x})
 
-def em_gmm(xs, tol=0.01, max_iter=100):
-    """Einstein summation version of EM for GMM"""
-    
-    # Estimate parameters
-    mus = np.random.random((M,2))
-    sigmas = np.array([np.eye(2)] * M)
-    pis = np.random.random(M)
-    pis /= pis.sum()
-    
+def em_gmm(xs, M, tol=1e-4, max_iter=200, reg=1e-6, rng=None):
+    """Einstein summation version of EM for GMM.
+
+    Fixes: M is a parameter (was a global); means start at random data points
+    (was U[0,1]^2, often far from the data); covariances get a small ridge so
+    components can't collapse onto one point; log-likelihood uses the pre-M-step
+    responsibilities consistently; relative tolerance."""
+    rng = np.random.default_rng(rng)
     n, p = xs.shape
+    mus = xs[rng.choice(n, M, replace=False)].copy()
+    sigmas = np.array([np.cov(xs.T) + reg * np.eye(p)] * M)
+    pis = np.full(M, 1.0 / M)
+
     k = len(pis)
 
     ll_old = 0
@@ -28,21 +35,18 @@ def em_gmm(xs, tol=0.01, max_iter=100):
         ws = np.zeros((k, n))
         for j, (pi, mu, sigma) in enumerate(zip(pis, mus, sigmas)):
             ws[j, :] = pi * mvn(mu, sigma).pdf(xs)
-        ws /= ws.sum(0)
+        dens = ws.sum(0)
+        ll_new = np.log(dens + 1e-300).sum()   # log-likelihood of current params
+        ws /= dens + 1e-300
 
         # M-step
         pis = np.einsum('kn->k', ws)/n
         mus = np.einsum('kn,np -> kp', ws, xs)/ws.sum(1)[:, None]
         sigmas = np.einsum('kn,knp,knq -> kpq', ws,
             xs-mus[:,None,:], xs-mus[:,None,:])/ws.sum(axis=1)[:,None,None]
+        sigmas += reg * np.eye(p)
 
-        # update complete log likelihoood
-        ll_new = 0
-        for pi, mu, sigma in zip(pis, mus, sigmas):
-            ll_new += pi*mvn(mu, sigma).pdf(xs)
-        ll_new = np.log(ll_new).sum()
-
-        if np.abs(ll_new - ll_old) < tol:
+        if np.abs(ll_new - ll_old) < tol * max(1.0, np.abs(ll_new)):
             break
         ll_old = ll_new
 
@@ -80,17 +84,18 @@ if __name__ == "__main__":
     for M in range(m_l, m_u):
         
         # Run EM
-        ll1, pis1, mus1, sigmas1 = em_gmm(xs)
+        ll1, pis1, mus1, sigmas1 = em_gmm(xs, M)
         
-        # Calculate the score
+        # Free parameters of a 2-D GMM: 2 means + 3 covariance entries per
+        # component, plus M-1 mixing weights  ->  6M - 1  (was 3M).
+        k = 6 * M - 1
+        n_obs = len(xs)                       # actual sample count (int(pi*N) truncates)
         if criterion == 'bic':
-            score = np.log(N)*3*M - 2*ll1
+            score = np.log(n_obs)*k - 2*ll1
         elif criterion == 'aic':
-            score = 2*3*M - 2*ll1
+            score = 2*k - 2*ll1
         else:
             raise ValueError("Invalid criterion")
-            
-        score /= N * LARGE_M
         scores.append((score, M))
 
         # Generate grid for plotting
@@ -112,6 +117,7 @@ if __name__ == "__main__":
         ax.axes.set_aspect('equal')
         plt.tight_layout()
         # plt.show()
+        os.makedirs("res", exist_ok=True)
         fig.savefig(f"res/em_{M}.png")
         plt.close(fig)
     

@@ -1,0 +1,107 @@
+"""Classic games, each chosen to exercise a specific feature."""
+from __future__ import annotations
+
+import numpy as np
+
+from .game import Game
+
+
+def prisoners_dilemma() -> Game:
+    """Strict pure dominance solves it; the result is Pareto-inefficient."""
+    return Game.from_bimatrix([[3, 0], [5, 1]], [[3, 5], [0, 1]], players=["Row", "Col"],
+                              strategies=[["Cooperate", "Defect"]] * 2)
+
+
+def mixed_dominance_example() -> Game:
+    """'Middle' is dominated only by a 50/50 mix of Top and Bottom -- st.py misses it."""
+    return Game.from_bimatrix([[3, 0], [1, 1], [0, 3]], [[0, 0], [0, 0], [0, 0]],
+                              strategies=[["Top", "Middle", "Bottom"], ["Left", "Right"]])
+
+
+def weak_order_dependence() -> Game:
+    """Order of weak elimination changes the predicted *payoffs*: (2,1) vs (1,1)."""
+    A = [[1, 0], [1, 2], [0, 2]]
+    B = [[1, 0], [1, 1], [0, 1]]
+    return Game.from_bimatrix(A, B, strategies=[["T", "M", "B"], ["L", "R"]])
+
+
+def battle_of_sexes() -> Game:
+    return Game.from_bimatrix([[2, 0], [0, 1]], [[1, 0], [0, 2]],
+                              strategies=[["Opera", "Football"]] * 2)
+
+
+def chicken() -> Game:
+    """Has a correlated equilibrium with higher welfare than any Nash equilibrium."""
+    return Game.from_bimatrix([[6, 2], [7, 0]], [[6, 7], [2, 0]],
+                              strategies=[["Swerve", "Straight"]] * 2)
+
+
+def matching_pennies() -> Game:
+    return Game.from_bimatrix([[1, -1], [-1, 1]], strategies=[["H", "T"]] * 2)
+
+
+def rock_paper_scissors() -> Game:
+    A = np.array([[0, -1, 1], [1, 0, -1], [-1, 1, 0]])
+    return Game.from_bimatrix(A, strategies=[["R", "P", "S"]] * 2)
+
+
+def stag_hunt() -> Game:
+    return Game.from_bimatrix([[4, 0], [3, 3]], [[4, 3], [0, 3]],
+                              strategies=[["Stag", "Hare"]] * 2)
+
+
+def guess_two_thirds(n_players: int = 2, max_guess: int = 10, p: float = 2 / 3) -> Game:
+    """Keynesian beauty contest: closest to p * mean wins (ties split). Dominance-solvable."""
+    shape = (max_guess + 1,) * n_players
+    U = np.zeros((*shape, n_players))
+    for prof in np.ndindex(*shape):
+        target = p * np.mean(prof)
+        d = np.abs(np.array(prof) - target)
+        winners = np.flatnonzero(d == d.min())
+        U[prof][winners] = 1.0 / len(winners)
+    return Game(U, strategies=[[str(g) for g in range(max_guess + 1)]] * n_players)
+
+
+def travelers_dilemma(low: int = 2, high: int = 10, bonus: int = 2) -> Game:
+    """Iterated strict dominance unravels all the way down to the minimum claim."""
+    claims = list(range(low, high + 1))
+    m = len(claims)
+    A = np.zeros((m, m))
+    for a, x in enumerate(claims):
+        for b, y in enumerate(claims):
+            A[a, b] = x if x == y else (x + bonus if x < y else y - bonus)
+    return Game.from_bimatrix(A, A.T, strategies=[[str(c) for c in claims]] * 2)
+
+
+def cournot(quantities=range(0, 7), a: float = 12, c: float = 0) -> Game:
+    """Discretised Cournot duopoly, price = a - Q. Dominance-solvable to the Cournot point."""
+    q = list(quantities)
+    m = len(q)
+    U = np.zeros((m, m, 2))
+    for i, x in enumerate(q):
+        for j, y in enumerate(q):
+            P = max(a - x - y, 0)
+            U[i, j] = [(P - c) * x, (P - c) * y]
+    return Game(U, players=["Firm1", "Firm2"], strategies=[[str(x) for x in q]] * 2)
+
+
+def three_player_public_goods(endow: float = 1.0, mult: float = 1.8) -> Game:
+    """3 players contribute or not; pot multiplied and split. Defect strictly dominates."""
+    U = np.zeros((2, 2, 2, 3))
+    for prof in np.ndindex(2, 2, 2):
+        pot = mult * endow * sum(prof)
+        for i in range(3):
+            U[prof][i] = endow * (1 - prof[i]) + pot / 3
+    return Game(U, strategies=[["Keep", "Give"]] * 3)
+
+
+def legacy_payoff() -> Game:
+    """The 4x4 game shipped as payoff.json in the original repo."""
+    A = np.array([[0, 0, 0, 0], [0, 0, -1, -1], [0, 1, 0, -1], [0, 1, 1, 0]], float)
+    return Game.from_bimatrix(A)
+
+
+ALL = {f.__name__: f for f in [prisoners_dilemma, mixed_dominance_example, weak_order_dependence,
+                               battle_of_sexes, chicken, matching_pennies, rock_paper_scissors,
+                               stag_hunt, guess_two_thirds, travelers_dilemma, cournot,
+                               three_player_public_goods, legacy_payoff]}
