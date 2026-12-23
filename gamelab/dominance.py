@@ -1,8 +1,8 @@
 """Dominance, rationalizability and iterated elimination -- with certificates.
 
-Extends the original st.py along five axes:
+Five axes beyond textbook pure-strategy elimination:
 
-1. *What dominates*: pure strategies (st.py) and mixed strategies (LP).
+1. *What dominates*: pure strategies and mixed strategies (LP).
 2. *How strongly*: strict vs weak, plus a numeric **margin** (how much payoff
    noise the conclusion survives) and the opponent profiles where it is tight.
 3. *Under uncertainty*: interval payoffs -> **robust** dominance that holds for
@@ -269,7 +269,7 @@ def elimination_graph(game: Game, kind: Kind = "weak", by: By = "pure",
 
     step='strategy': each edge removes one dominated strategy.
     step='player'  : each edge removes all currently dominated strategies of one
-                     player (what st.py's DFS tried to do).
+                     player.
     Terminal = no player has a dominated strategy. For strict dominance there is
     exactly one terminal; with weak dominance there can be many.
     """

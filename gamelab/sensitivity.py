@@ -1,14 +1,14 @@
-"""Payoff uncertainty and question planning -- the bridge to AI-assisted modelling.
+"""Payoff uncertainty: robust dominance and sensitivity analysis.
 
-Real users (and LLMs translating their stories) rarely know exact payoffs. We
-let every payoff be an interval [low, high] and ask:
+Payoffs are rarely known exactly. Every payoff may be an interval [low, high]:
 
-  * which dominance conclusions hold for *every* payoff in the box (robust), and
-  * for the ones that don't, which specific payoff cells would have to be
-    pinned down, and by how much, to settle them.
-
-That second list is a ready-made questionnaire: instead of asking a user for
-a full payoff table, an assistant asks only about the few numbers that matter.
+  * `robust_vs_nominal`: which dominance conclusions hold for *every* payoff in
+    the box, and which hold only at the nominal (midpoint) payoffs;
+  * `elicitation_targets`: for each fragile conclusion, the payoff cells whose
+    uncertainty breaks it, how much it must shrink, and the threshold value
+    that settles it. Sorted cheapest-to-settle first;
+  * `questions`: the same targets phrased as plain-language questions, so a
+    modeller knows which few numbers are worth pinning down.
 """
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def elicitation_targets(game: Game, kind: Kind = "strict", by: By = "mixed", top
 
 
 def questions(targets: list[dict]) -> list[str]:
-    """Plain-language questions an assistant could ask, one per uncertain cell."""
+    """Plain-language questions, one per uncertain payoff cell that matters."""
     seen, qs = set(), []
     for t in targets:
         for c in t["cells"]:

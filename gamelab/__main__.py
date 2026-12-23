@@ -1,6 +1,9 @@
-"""CLI:  python -m gamelab analyze GAME.json [--json]
-        python -m gamelab demo NAME            (NAME from gamelab.library, or 'list')
-        python -m gamelab random 3 3 [--seed 1]
+"""CLI:  gamelab analyze GAME.json [--json]
+        gamelab eliminate GAME.json [--strict]       (all weak-elimination end states, or IESDS)
+        gamelab tradeoff GAME.json --alpha 0.7 [--over CE|CCE|nash|pure] [--frontier]
+        gamelab demo NAME | list
+        gamelab random 3 3 [--seed 1]
+GAME.json may be a GameSpec, a compact {"payoffs": ...} object, or a bare payoff tensor.
 """
 import argparse
 import json
@@ -10,7 +13,10 @@ import numpy as np
 
 from . import library
 from .analyze import analyze, to_markdown
+from .dominance import elimination_graph, iterated_elimination
 from .game import Game
+from .spec import SpecError, load_game
+from .tradeoff import pareto_frontier, pareto_tradeoff
 
 
 def _default(o):
@@ -25,24 +31,78 @@ def _default(o):
     raise TypeError(type(o))
 
 
+def _load(path: str) -> Game:
+    with open(path) as f:
+        return load_game(json.load(f))[0]
+
+
+def _eliminate(game: Game, strict: bool):
+    if strict:
+        r = iterated_elimination(game, "strict", "mixed")
+        for k, rnd in enumerate(r.rounds, 1):
+            for c in rnd:
+                print(f"round {k}: {c.player_name} won't play {c.dominated}  "
+                      f"(dominated by {c.mixture}, margin {c.margin:.3g})")
+        print("survivors:", r.survivors)
+        return
+    s = elimination_graph(game, "weak", "pure", step="player").summary()
+    print(f"{s['n_terminals']} end state(s) over all elimination orders"
+          + (" (search truncated)" if s["truncated"] else "") + ":")
+    for t in s["terminals"]:
+        print("  ", t["survivors"], "<- solved" if t["solved"] else "",
+              "| order:", " -> ".join(t["example_order"]) or "(nothing to remove)")
+
+
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="gamelab")
+    p = argparse.ArgumentParser(prog="gamelab", description="Game theory for finite normal-form games.")
     sub = p.add_subparsers(dest="cmd", required=True)
-    a = sub.add_parser("analyze"); a.add_argument("path"); a.add_argument("--json", action="store_true")
-    d = sub.add_parser("demo"); d.add_argument("name"); d.add_argument("--json", action="store_true")
-    r = sub.add_parser("random"); r.add_argument("shape", type=int, nargs="+")
+    a = sub.add_parser("analyze", help="full report"); a.add_argument("path")
+    a.add_argument("--json", action="store_true")
+    e = sub.add_parser("eliminate", help="iterated elimination of dominated strategies")
+    e.add_argument("path"); e.add_argument("--strict", action="store_true",
+                                           help="strict dominance by mixed strategies (order-independent)")
+    t = sub.add_parser("tradeoff", help="Pareto-optimal outcome favouring one player")
+    t.add_argument("path"); t.add_argument("--alpha", type=float, default=0.5)
+    t.add_argument("--over", choices=["CE", "CCE", "nash", "pure"], default="CE")
+    t.add_argument("--players", type=int, nargs=2, default=[0, 1], metavar=("A", "B"))
+    t.add_argument("--frontier", action="store_true", help="print the whole frontier instead")
+    d = sub.add_parser("demo", help="analyze a library game ('list' to list them)")
+    d.add_argument("name"); d.add_argument("--json", action="store_true")
+    r = sub.add_parser("random", help="analyze a random game"); r.add_argument("shape", type=int, nargs="+")
     r.add_argument("--seed", type=int); r.add_argument("--json", action="store_true")
     args = p.parse_args(argv)
 
     if args.cmd == "demo" and args.name == "list":
         print("\n".join(f"{k}: {(v.__doc__ or '').strip()}" for k, v in library.ALL.items()))
         return
-    game = (Game.load(args.path) if args.cmd == "analyze"
-            else library.ALL[args.name]() if args.cmd == "demo"
-            else Game.random(args.shape, seed=args.seed))
+    try:
+        if args.cmd == "demo":
+            if args.name not in library.ALL:
+                p.error(f"unknown demo {args.name!r}; try 'gamelab demo list'")
+            game = library.ALL[args.name]()
+        elif args.cmd == "random":
+            game = Game.random(args.shape, seed=args.seed)
+        else:
+            game = _load(args.path)
+    except (OSError, json.JSONDecodeError, SpecError) as exc:
+        p.error(str(exc))
+
+    if args.cmd == "eliminate":
+        print(str(game) + "\n")
+        _eliminate(game, args.strict)
+        return
+    if args.cmd == "tradeoff":
+        try:
+            out = (pareto_frontier(game, args.players, args.over) if args.frontier
+                   else pareto_tradeoff(game, args.alpha, args.players, args.over))
+        except ValueError as exc:
+            p.error(str(exc))
+        json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)
+        print()
+        return
     rep = analyze(game)
     if args.json:
-        json.dump(rep, sys.stdout, indent=2, default=_default)
+        json.dump(rep, sys.stdout, indent=2, default=_default, ensure_ascii=False)
     else:
         print(str(game) + "\n")
         print(to_markdown(rep))

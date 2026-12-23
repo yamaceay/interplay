@@ -103,6 +103,34 @@ def support_enumeration(game: Game, equal_size_only: bool = False, max_support: 
 Objective = Literal["welfare", "egalitarian", "feasible"] | Sequence[float]
 
 
+def ce_polytope(game: Game, kind: Literal["CE", "CCE"] = "CE", eps: float = 0.0):
+    """Linear description of the CE / CCE set over joint distributions mu (flattened,
+    length N = prod(shape)): ``A_ub @ mu <= b_ub``, ``mu >= 0``, ``sum(mu) = 1``.
+
+    Returns (A_ub, b_ub, N). Each row is one deviation constraint built from the
+    deviation-gain tensor (see deviation.py)."""
+    if kind not in ("CE", "CCE"):
+        raise ValueError(f"kind must be 'CE' or 'CCE', got {kind!r}")
+    shape, N = game.shape, int(np.prod(game.shape))
+    rows = []
+    for i in range(game.n):
+        if kind == "CCE":
+            rows.extend(gains_joint(game, i).reshape(game.shape[i], N))
+            continue
+        D = gains(game, i)                     # (a, b, k)
+        m_i = shape[i]
+        opp_shape = [m for j, m in enumerate(shape) if j != i]
+        for a in range(m_i):
+            for b in range(m_i):
+                if a == b:
+                    continue
+                T = np.zeros((m_i, D.shape[2]))
+                T[a] = D[a, b]
+                rows.append(np.moveaxis(T.reshape(m_i, *opp_shape), 0, i).reshape(N))
+    A = np.array(rows) if rows else np.zeros((0, N))
+    return A, np.full(len(A), eps), N
+
+
 def correlated_equilibrium(game: Game, kind: Literal["CE", "CCE"] = "CE",
                            objective: Objective = "welfare", eps: float = 0.0,
                            maximize: bool = True) -> tuple[np.ndarray, np.ndarray] | None:
@@ -112,38 +140,26 @@ def correlated_equilibrium(game: Game, kind: Literal["CE", "CCE"] = "CE",
     'feasible', or a weight vector over players. Set maximize=False to find the
     *worst* CE (useful for price-of-anarchy style bounds).
     Returns (mu, expected payoffs) or None."""
-    shape, N = game.shape, int(np.prod(game.shape))
-    rows = []
-    for i in range(game.n):
-        if kind == "CCE":
-            G = gains_joint(game, i).reshape(game.shape[i], N)
-            rows.extend(G)
-        else:
-            D = gains(game, i)                     # (a, b, k)
-            m_i = shape[i]
-            for a in range(m_i):
-                for b in range(m_i):
-                    if a == b:
-                        continue
-                    T = np.zeros((m_i, D.shape[2]))
-                    T[a] = D[a, b]
-                    rows.append(np.moveaxis(T.reshape(m_i, *[m for j, m in enumerate(shape) if j != i]),
-                                            0, i).reshape(N))
-    A = np.array(rows) if rows else np.zeros((0, N))
+    shape = game.shape
+    A, b, N = ce_polytope(game, kind, eps)
     Uflat = game.U.reshape(N, game.n)
 
-    egal = objective == "egalitarian"
+    egal = isinstance(objective, str) and objective == "egalitarian"
     nv = N + (1 if egal else 0)
     A_ub = np.c_[A, np.zeros((len(A), nv - N))]
-    b_ub = np.full(len(A), eps)
+    b_ub = b
     if egal:   # t <= E[u_i]  <=>  t - Uflat[:, i] . mu <= 0
         A_ub = np.r_[A_ub, np.c_[-Uflat.T, np.ones(game.n)]]
         b_ub = np.r_[b_ub, np.zeros(game.n)]
         c = np.r_[np.zeros(N), 1.0]
-    elif objective == "feasible":
+    elif isinstance(objective, str) and objective == "feasible":
         c = np.zeros(N)
     else:
-        w = np.ones(game.n) if objective == "welfare" else np.asarray(objective, float)
+        if isinstance(objective, str) and objective != "welfare":
+            raise ValueError(f"unknown objective {objective!r}")
+        w = np.ones(game.n) if isinstance(objective, str) else np.asarray(objective, float)
+        if w.shape != (game.n,):
+            raise ValueError(f"weight vector needs {game.n} entries, got {w.shape}")
         c = Uflat @ w
     bounds = [(0, 1)] * N + ([(None, None)] if egal else [])
     res = lp(c, A_ub, b_ub, np.r_[np.ones(N), np.zeros(nv - N)][None, :], [1.0], bounds,

@@ -1,0 +1,325 @@
+"""MCP server tests: in-process client for breadth, real stdio / HTTP subprocesses
+for the transports. Skipped when the optional `mcp` dependency is missing."""
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+
+import numpy as np
+import pytest
+
+mcp_pkg = pytest.importorskip("mcp")
+
+from mcp import Client, StdioServerParameters  # noqa: E402
+
+from gamelab import library as lib  # noqa: E402
+from gamelab.mcp_server import MAX_CELLS, mcp  # noqa: E402
+from gamelab.spec import game_to_spec  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(__file__))
+pytestmark = pytest.mark.anyio
+
+TOOLS = {"analyze_game", "check_strategy", "eliminate_dominated", "elimination_orders",
+         "find_equilibria", "correlated_equilibrium", "pareto_tradeoff", "pareto_frontier",
+         "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
+GAME_TOOLS = sorted(TOOLS - {"list_library_games"})
+CAFE = json.load(open(os.path.join(ROOT, "examples", "price_war_spec.json")))
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture
+async def client():
+    async with Client(mcp) as c:
+        yield c
+
+
+async def ok(client, tool, args):
+    r = await client.call_tool(tool, args)
+    assert not r.is_error, r.content[0].text if r.content else r
+    json.dumps(r.structured_content)            # strictly JSON-serialisable
+    return r.structured_content
+
+
+async def err(client, tool, args):
+    r = await client.call_tool(tool, args)
+    assert r.is_error, f"{tool} should have failed: {r.structured_content}"
+    return r.content[0].text
+
+
+# ----------------------------------------------------------------- surface
+async def test_tool_surface(client):
+    tools = (await client.list_tools()).tools
+    assert {t.name for t in tools} == TOOLS
+    for t in tools:
+        assert t.description and len(t.description) > 40, t.name
+        assert t.annotations.read_only_hint and not t.annotations.destructive_hint
+        assert t.annotations.idempotent_hint and not t.annotations.open_world_hint
+        assert t.input_schema["type"] == "object"
+        if t.name in GAME_TOOLS:
+            assert "game" in t.input_schema["required"]
+
+
+async def test_resources(client):
+    res = await client.list_resources()
+    assert [str(r.uri) for r in res.resources] == ["gamelab://schema/game-spec"]
+    schema = json.loads((await client.read_resource("gamelab://schema/game-spec")).contents[0].text)
+    assert schema["required"] == ["players", "strategies", "outcomes"]
+    tpl = await client.list_resource_templates()
+    assert [t.uri_template for t in tpl.resource_templates] == ["gamelab://library/{name}"]
+    spec = json.loads((await client.read_resource("gamelab://library/chicken")).contents[0].text)
+    assert spec["players"] == ["P1", "P2"] and len(spec["outcomes"]) == 4
+
+
+async def test_unknown_library_resource(client):
+    with pytest.raises(Exception):
+        await client.read_resource("gamelab://library/nope")
+
+
+async def test_list_library_games(client):
+    out = await ok(client, "list_library_games", {})
+    assert set(out) == set(lib.ALL) and all(out.values())
+
+
+# -------------------------------------------- every tool on every library game
+@pytest.mark.parametrize("name", sorted(lib.ALL))
+@pytest.mark.parametrize("tool", GAME_TOOLS)
+async def test_every_tool_on_every_library_game(client, tool, name):
+    args = {"game": name}
+    if tool == "check_strategy":
+        args |= {"player": 0, "strategy": 0}
+    if tool == "simulate_dynamics":
+        args |= {"iterations": 200}
+    await ok(client, tool, args)
+
+
+# ------------------------------------------------------- correctness via MCP
+async def test_pd_eliminates_to_defect(client):
+    out = await ok(client, "eliminate_dominated", {"game": "prisoners_dilemma", "by": "pure"})
+    assert out["solved"] and out["survivors"] == {"Row": ["Defect"], "Col": ["Defect"]}
+    assert out["rounds"][0][0]["margin"] > 0
+
+
+async def test_mixed_dominance_certificate(client):
+    out = await ok(client, "check_strategy",
+                   {"game": "mixed_dominance_example", "player": "P1", "strategy": "Middle"})
+    c = out["certificate"]
+    assert out["dominated"] and c["by"] == "mixed" and c["margin"] == pytest.approx(0.5)
+    assert c["mixture"] == pytest.approx({"Top": 0.5, "Bottom": 0.5})
+
+
+async def test_undominated_gets_belief_witness(client):
+    out = await ok(client, "check_strategy", {"game": "battle_of_sexes", "player": 1, "strategy": "Opera"})
+    assert not out["dominated"] and out["margin"] <= 0
+    assert sum(out["best_response_to"].values()) == pytest.approx(1)
+
+
+async def test_elimination_orders_legacy_game(client):
+    out = await ok(client, "elimination_orders", {"game": "legacy_payoff"})
+    assert out["n_terminals"] == 4 and out["order_dependent"] and not out["truncated"]
+    small = await ok(client, "elimination_orders", {"game": "guess_two_thirds", "max_states": 3})
+    assert small["truncated"]
+
+
+async def test_battle_of_sexes_equilibria(client):
+    out = await ok(client, "find_equilibria", {"game": "battle_of_sexes"})
+    assert out["pure_nash"] == [["Opera", "Opera"], ["Football", "Football"]]
+    assert len(out["nash"]) == 3 and all(e["nash_gap"] < 1e-8 for e in out["nash"])
+
+
+async def test_three_player_equilibria_note(client):
+    out = await ok(client, "find_equilibria", {"game": "three_player_public_goods"})
+    assert out["pure_nash"] == [["Keep", "Keep", "Keep"]] and "mixed_nash_note" in out
+
+
+async def test_chicken_correlated(client):
+    best = await ok(client, "correlated_equilibrium", {"game": "chicken"})
+    assert sum(best["payoffs"].values()) == pytest.approx(10.5)
+    assert best["gaps"]["ce_gap"] < 1e-8
+    worst = await ok(client, "correlated_equilibrium", {"game": "chicken", "maximize": False})
+    assert sum(worst["payoffs"].values()) < 10.5
+    egal = await ok(client, "correlated_equilibrium", {"game": "chicken", "objective": "egalitarian"})
+    assert egal["payoffs"]["P1"] == pytest.approx(egal["payoffs"]["P2"])
+
+
+async def test_tradeoff_via_mcp(client):
+    vals = []
+    for a in (0, 0.25, 0.5, 0.75, 1):
+        out = await ok(client, "pareto_tradeoff", {"game": "chicken", "alpha": a})
+        assert out["pareto_verified"] and out["favours"] == "P1"
+        vals.append(out["payoffs"]["P1"])
+    assert vals == sorted(vals) and vals[0] == pytest.approx(2) and vals[-1] == pytest.approx(7)
+    named = await ok(client, "pareto_tradeoff",
+                     {"game": CAFE, "alpha": 1, "player_a": "Café B", "player_b": "Café A", "over": "pure"})
+    assert named["favours"] == "Café B"
+    w = await ok(client, "pareto_tradeoff", {"game": "three_player_public_goods", "weights": [1, 1, 1]})
+    assert "alpha" not in w
+
+
+async def test_frontier_via_mcp(client):
+    out = await ok(client, "pareto_frontier", {"game": "chicken"})
+    pts = [v for p in out["points"] for v in p["payoffs"].values()]
+    assert pts == pytest.approx([2, 7, 5.25, 5.25, 7, 2])
+
+
+async def test_cafe_sensitivity(client):
+    out = await ok(client, "payoff_sensitivity", {"game": CAFE})
+    assert out["has_intervals"] and len(out["questions"]) == 1 and "below 3" in out["questions"][0]
+    assert out["robust_survivors"]["Café A"] == ["Match", "Discount"]
+    exact = await ok(client, "payoff_sensitivity", {"game": "chicken"})
+    assert exact["has_intervals"] is False
+
+
+@pytest.mark.parametrize("method", ["regret_matching", "swap_regret_matching", "fictitious_play",
+                                    "replicator", "logit_qre"])
+async def test_dynamics(client, method):
+    out = await ok(client, "simulate_dynamics", {"game": "rock_paper_scissors", "method": method,
+                                                  "iterations": 3000})
+    if method == "logit_qre":
+        assert out["nash_gap"] < 1e-6
+    elif method == "fictitious_play":
+        assert out["nash_gap_of_average"] < 0.05
+    elif method == "regret_matching":
+        assert out["joint_gaps"]["cce_gap"] < 0.05
+    elif method == "swap_regret_matching":
+        assert out["joint_gaps"]["ce_gap"] < 0.05
+
+
+async def test_analyze_json_and_markdown(client):
+    rep = await ok(client, "analyze_game", {"game": CAFE})
+    assert "robust" in rep and rep["game"]["players"] == ["Café A", "Café B"]
+    md = await ok(client, "analyze_game", {"game": "chicken", "format": "markdown"})
+    assert md["markdown"].startswith("# Game")
+
+
+async def test_get_game_spec_roundtrip(client):
+    spec = await ok(client, "get_game_spec", {"game": "stag_hunt"})
+    again = await ok(client, "find_equilibria", {"game": spec})
+    direct = await ok(client, "find_equilibria", {"game": "stag_hunt"})
+    assert again == direct
+
+
+# --------------------------------------------------------------- formats
+async def test_input_formats_agree(client):
+    g = lib.prisoners_dilemma()
+    A, B = g.U[..., 0].tolist(), g.U[..., 1].tolist()
+    outs = []
+    for game in (game_to_spec(g), {"payoffs": g.U.tolist()}, {"bimatrix": [A, B]}, g.U.tolist()):
+        outs.append((await ok(client, "find_equilibria", {"game": game}))["pure_nash"])
+    assert outs[1:] == [[["s1", "s1"]]] * 3 and outs[0] == [["Defect", "Defect"]]
+
+
+async def test_legacy_payoff_json(client):
+    out = await ok(client, "elimination_orders",
+                   {"game": json.load(open(os.path.join(ROOT, "examples", "legacy_4x4.json"))), "step": "player"})
+    assert out["n_terminals"] == 2
+
+
+# ----------------------------------------------------------------- errors
+def _spec(**kw):
+    s = game_to_spec(lib.prisoners_dilemma())
+    s.update(kw)
+    return s
+
+
+@pytest.mark.parametrize("tool, args, msg", [
+    ("find_equilibria", {"game": "nope"}, "unknown library game"),
+    ("find_equilibria", {"game": {"players": ["A"], "strategies": [["x"]], "outcomes": []}}, "at least 2 players"),
+    ("find_equilibria", {"game": _spec(outcomes=[])}, "missing 4 outcome"),
+    ("find_equilibria", {"game": {"payoffs": [1, 2]}}, "invalid game"),
+    ("find_equilibria", {"game": 5}, "validation error"),
+    ("find_equilibria", {}, "validation error"),
+    ("check_strategy", {"game": "chicken", "player": "Zed", "strategy": 0}, "unknown player"),
+    ("check_strategy", {"game": "chicken", "player": 7, "strategy": 0}, "out of range"),
+    ("check_strategy", {"game": "chicken", "player": 0, "strategy": "Fly"}, "no strategy 'Fly'"),
+    ("check_strategy", {"game": "chicken", "player": 0, "strategy": 9}, "out of range"),
+    ("pareto_tradeoff", {"game": "chicken", "alpha": 1.5}, "less than or equal"),
+    ("pareto_tradeoff", {"game": "chicken", "player_a": 0, "player_b": 0}, "distinct"),
+    ("pareto_tradeoff", {"game": "chicken", "weights": [1, -1]}, "non-negative"),
+    ("pareto_tradeoff", {"game": "chicken", "over": "everything"}, "validation error"),
+    ("pareto_tradeoff", {"game": _spec(scale="ordinal")}, "ordinal"),
+    ("correlated_equilibrium", {"game": _spec(scale="ordinal")}, "ordinal"),
+    ("eliminate_dominated", {"game": _spec(scale="ordinal")}, "ordinal"),
+    ("analyze_game", {"game": _spec(scale="ordinal"), "format": "markdown"}, "ordinal"),
+    ("simulate_dynamics", {"game": "chicken", "iterations": 10 ** 7}, "less than or equal"),
+    ("simulate_dynamics", {"game": "chicken", "method": "magic"}, "validation error"),
+    ("elimination_orders", {"game": "chicken", "max_states": 0}, "greater than or equal"),
+    ("payoff_sensitivity", {"game": "chicken", "top": 0}, "greater than or equal"),
+])
+async def test_errors_are_tool_errors(client, tool, args, msg):
+    text = await err(client, tool, args)
+    assert msg in text, text
+
+
+async def test_size_limit(client):
+    big = {"payoffs": np.zeros((65, 65, 2)).tolist()}
+    assert "strategies per player" in await err(client, "find_equilibria", {"game": big})
+    cube = {"payoffs": np.zeros((17, 17, 17, 3)).tolist()}
+    assert str(MAX_CELLS) in await err(client, "find_equilibria", {"game": cube})
+
+
+async def test_ordinal_games_still_get_pure_answers(client):
+    spec = _spec(scale="ordinal")
+    out = await ok(client, "eliminate_dominated", {"game": spec, "by": "pure"})
+    assert out["survivors"]["Row"] == ["Defect"]
+    rep = await ok(client, "analyze_game", {"game": spec})
+    assert "note" in rep and "iesds_mixed" not in rep
+    chk = await ok(client, "check_strategy", {"game": spec, "player": "Row", "strategy": "Cooperate"})
+    assert chk["certificate"]["by"] == "pure"
+    assert (await ok(client, "pareto_tradeoff", {"game": spec, "over": "pure"}))["pareto_verified"]
+
+
+async def test_server_survives_errors(client):
+    await err(client, "find_equilibria", {"game": "nope"})
+    assert (await ok(client, "find_equilibria", {"game": "chicken"}))["pure_nash"]
+
+
+# --------------------------------------------------------------- transports
+def _env():
+    env = dict(os.environ)
+    env["PYTHONPATH"] = ROOT + os.pathsep + env.get("PYTHONPATH", "")
+    return env
+
+
+async def test_stdio_transport():
+    params = StdioServerParameters(command=sys.executable, args=["-m", "gamelab.mcp_server"],
+                                   env=_env(), cwd=ROOT)
+    async with Client(params) as c:
+        assert {t.name for t in (await c.list_tools()).tools} == TOOLS
+        r = await c.call_tool("pareto_tradeoff", {"game": "chicken", "alpha": 0.5})
+        assert not r.is_error and r.structured_content["payoffs"]["P1"] == pytest.approx(5.25)
+        bad = await c.call_tool("find_equilibria", {"game": "nope"})
+        assert bad.is_error
+
+
+def _free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+async def test_http_transport():
+    port = _free_port()
+    proc = subprocess.Popen([sys.executable, "-m", "gamelab.mcp_server", "--http", "--port", str(port)],
+                            env=_env(), cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            pytest.fail("HTTP server did not start")
+        async with Client(f"http://127.0.0.1:{port}/mcp") as c:
+            r = await c.call_tool("find_equilibria", {"game": "battle_of_sexes"})
+            assert not r.is_error and len(r.structured_content["nash"]) == 3
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)

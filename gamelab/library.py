@@ -13,7 +13,7 @@ def prisoners_dilemma() -> Game:
 
 
 def mixed_dominance_example() -> Game:
-    """'Middle' is dominated only by a 50/50 mix of Top and Bottom -- st.py misses it."""
+    """'Middle' is dominated only by a 50/50 mix of Top and Bottom -- pure-strategy checks miss it."""
     return Game.from_bimatrix([[3, 0], [1, 1], [0, 3]], [[0, 0], [0, 0], [0, 0]],
                               strategies=[["Top", "Middle", "Bottom"], ["Left", "Right"]])
 
@@ -26,6 +26,7 @@ def weak_order_dependence() -> Game:
 
 
 def battle_of_sexes() -> Game:
+    """Coordination with conflicting preferences: two pure equilibria and one mixed."""
     return Game.from_bimatrix([[2, 0], [0, 1]], [[1, 0], [0, 2]],
                               strategies=[["Opera", "Football"]] * 2)
 
@@ -37,15 +38,18 @@ def chicken() -> Game:
 
 
 def matching_pennies() -> Game:
+    """Zero-sum with no pure equilibrium; the unique equilibrium mixes 50/50."""
     return Game.from_bimatrix([[1, -1], [-1, 1]], strategies=[["H", "T"]] * 2)
 
 
 def rock_paper_scissors() -> Game:
+    """Zero-sum cycle; the unique equilibrium is uniform and every strategy is undominated."""
     A = np.array([[0, -1, 1], [1, 0, -1], [-1, 1, 0]])
     return Game.from_bimatrix(A, strategies=[["R", "P", "S"]] * 2)
 
 
 def stag_hunt() -> Game:
+    """Payoff-dominant (Stag) vs risk-dominant (Hare) equilibrium."""
     return Game.from_bimatrix([[4, 0], [3, 3]], [[4, 3], [0, 3]],
                               strategies=[["Stag", "Hare"]] * 2)
 
@@ -96,7 +100,7 @@ def three_player_public_goods(endow: float = 1.0, mult: float = 1.8) -> Game:
 
 
 def legacy_payoff() -> Game:
-    """The 4x4 game shipped as payoff.json in the original repo."""
+    """The 4x4 game from the original st.py (examples/legacy_4x4.json)."""
     A = np.array([[0, 0, 0, 0], [0, 0, -1, -1], [0, 1, 0, -1], [0, 1, 1, 0]], float)
     return Game.from_bimatrix(A)
 

@@ -1,5 +1,5 @@
 {
-  "title": "Two cafés deciding on pricing (as an LLM might extract it from a story)",
+  "title": "Two cafés deciding on pricing",
   "players": ["Café A", "Café B"],
   "strategies": [["Premium", "Match", "Discount"], ["Premium", "Discount"]],
   "outcomes": [

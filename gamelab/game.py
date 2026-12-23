@@ -1,12 +1,12 @@
 """Core representation: a finite n-player normal-form game.
 
-Convention (kept from the original st.py): the payoff tensor ``U`` has shape
+Convention: the payoff tensor ``U`` has shape
 ``(m_1, ..., m_n, n)`` and ``U[s_1, ..., s_n, i]`` is player i's payoff at the
 pure profile ``(s_1, ..., s_n)``.
 
 A ``Game`` never loses track of original strategy labels: restricting to a
-sub-game keeps an index map back to the full game (this was the main bug in
-st.py, where indices were re-numbered after every deletion).
+sub-game keeps an index map back to the full game, so results are always
+reported in the original labels.
 """
 from __future__ import annotations
 
@@ -150,7 +150,7 @@ class Game:
 
     @classmethod
     def from_dict(cls, d) -> "Game":
-        if isinstance(d, list):          # legacy st.py format: bare nested list
+        if isinstance(d, list):          # bare payoff tensor (legacy format)
             return cls(np.asarray(d, float))
         kw = dict(players=d.get("players", []), strategies=d.get("strategies", []))
         if "payoffs" in d:

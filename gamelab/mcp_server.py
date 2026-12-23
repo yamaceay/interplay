@@ -1,0 +1,395 @@
+"""MCP server exposing gamelab's solvers as tools.
+
+Run:  gamelab-mcp            (stdio; or `python -m gamelab.mcp_server`)
+      gamelab-mcp --http [--host 127.0.0.1] [--port 8000]   (streamable HTTP at /mcp)
+
+Every tool takes a ``game`` argument in any format ``gamelab.spec.load_game``
+accepts: a GameSpec ({"players", "strategies", "outcomes"}), a compact tensor
+({"payoffs": [...]} or {"bimatrix": [A, B]}), or a library name string such as
+"chicken". All tools are read-only and deterministic. Bad input comes back as
+a tool error (is_error=True) with a message saying what to fix.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from importlib import resources
+from typing import Annotated, Any, Literal
+
+import numpy as np
+from pydantic import Field
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+from . import dominance as D
+from . import dynamics as Dyn
+from . import equilibria as E
+from . import library
+from .analyze import analyze, to_markdown
+from .sensitivity import elicitation_targets, questions, robust_vs_nominal
+from .spec import SpecError, game_to_spec, load_game
+from .tradeoff import pareto_frontier, pareto_tradeoff
+
+# ------------------------------------------------------------------ limits
+MAX_PLAYERS = 6
+MAX_CELLS = 4096          # pure profiles
+MAX_STRATEGIES = 64       # per player
+MAX_SUPPORT_ENUM = 16     # m1 + m2 for mixed Nash enumeration
+MAX_GRAPH_STATES = 20000
+MAX_ITERS = 50000
+
+GameArg = Annotated[
+    dict[str, Any] | list[Any] | str,
+    Field(description="The game: a GameSpec object {players, strategies, outcomes}, a compact "
+                      "object {payoffs: tensor of shape (m_1,...,m_n,n)} or {bimatrix: [A, B]}, "
+                      "or the name of a library game (see list_library_games)."),
+]
+PlayerArg = Annotated[str | int, Field(description="Player name, or 0-based index.")]
+
+READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True,
+                            openWorldHint=False)
+
+mcp = MCPServer(
+    name="gamelab",
+    instructions=(
+        "Solvers for finite normal-form games: dominance with certificates, iterated "
+        "elimination (all orders), Nash / correlated equilibria, Pareto trade-offs, "
+        "payoff-uncertainty sensitivity and learning dynamics. Pass games as GameSpec "
+        "objects; payoffs may be [low, high] intervals. Results carry certificates "
+        "(dominating mixtures, belief witnesses, equilibrium gaps) that can be checked."
+    ),
+)
+
+
+# ----------------------------------------------------------------- helpers
+def _jsonable(o: Any) -> Any:
+    if isinstance(o, dict):
+        return {(" & ".join(map(str, k)) if isinstance(k, tuple) else str(k)): _jsonable(v)
+                for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_jsonable(v) for v in o]
+    if isinstance(o, np.ndarray):
+        return _jsonable(o.tolist())
+    if isinstance(o, np.bool_):
+        return bool(o)
+    if isinstance(o, np.integer):
+        return int(o)
+    if isinstance(o, (float, np.floating)):
+        f = float(o)
+        if math.isnan(f):
+            return None
+        if math.isinf(f):
+            return "inf" if f > 0 else "-inf"
+        return f + 0.0
+    if isinstance(o, D.Reduction):
+        return {"survivors": o.survivors, "solved": o.solved,
+                "rounds": [[_jsonable(c.to_dict()) for c in r] for r in o.rounds]}
+    return o
+
+
+def _game(obj: Any):
+    if isinstance(obj, str):
+        if obj not in library.ALL:
+            raise ToolError(f"unknown library game {obj!r}; available: {sorted(library.ALL)}")
+        g, ordinal = library.ALL[obj](), False
+    else:
+        try:
+            g, ordinal = load_game(obj)
+        except SpecError as e:
+            raise ToolError(f"invalid game: {e}") from None
+    if g.n > MAX_PLAYERS:
+        raise ToolError(f"at most {MAX_PLAYERS} players supported, got {g.n}")
+    if max(g.shape) > MAX_STRATEGIES:
+        raise ToolError(f"at most {MAX_STRATEGIES} strategies per player supported")
+    if int(np.prod(g.shape)) > MAX_CELLS:
+        raise ToolError(f"game has {int(np.prod(g.shape))} pure profiles; limit is {MAX_CELLS}")
+    return g, ordinal
+
+
+def _player(g, p) -> int:
+    if isinstance(p, bool):
+        raise ToolError("player must be a name or an index")
+    if isinstance(p, int):
+        if not 0 <= p < g.n:
+            raise ToolError(f"player index {p} out of range 0..{g.n - 1}")
+        return p
+    if p not in g.players:
+        raise ToolError(f"unknown player {p!r}; players are {g.players}")
+    return g.players.index(p)
+
+
+def _strategy(g, i: int, s) -> int:
+    if isinstance(s, bool):
+        raise ToolError("strategy must be a name or an index")
+    if isinstance(s, int):
+        if not 0 <= s < g.shape[i]:
+            raise ToolError(f"strategy index {s} out of range for {g.players[i]}")
+        return s
+    if s not in g.strategies[i]:
+        raise ToolError(f"{g.players[i]} has no strategy {s!r}; strategies are {g.strategies[i]}")
+    return g.strategies[i].index(s)
+
+
+def _no_ordinal(ordinal: bool, what: str):
+    if ordinal:
+        raise ToolError(f"{what} depends on payoff magnitudes; this game is declared ordinal "
+                        "(scale='ordinal'), so only pure-strategy dominance and pure Nash apply")
+
+
+# ------------------------------------------------------------------- tools
+@mcp.tool(annotations=READ_ONLY)
+def analyze_game(game: GameArg, format: Literal["json", "markdown"] = "json") -> dict[str, Any]:
+    """Full analysis: iterated strict and weak dominance (with certificates), every
+    weak-elimination end state, pure/mixed Nash, max-welfare CE/CCE, Stackelberg,
+    maxmin values, Pareto-optimal profiles, a per-strategy report, and (for
+    interval payoffs) robust conclusions with the payoff questions that matter."""
+    g, ordinal = _game(game)
+    rep = analyze(g, graph_limit=5000, mixed_ne_limit=MAX_SUPPORT_ENUM)
+    if ordinal:
+        for k in ("iesds_mixed", "nash_2p", "nash_2p_note", "CE_max_welfare", "CCE_max_welfare",
+                  "maxmin", "stackelberg_P1_leads", "strategy_report"):
+            rep.pop(k, None)
+        rep["note"] = "ordinal scale: only pure-strategy dominance and pure Nash are meaningful"
+    if format == "markdown":
+        if ordinal:
+            raise ToolError("markdown output is not available for ordinal games; use format='json'")
+        return {"markdown": to_markdown(rep)}
+    return _jsonable(rep)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def check_strategy(game: GameArg, player: PlayerArg, strategy: str | int) -> dict[str, Any]:
+    """Is this strategy dominated? Returns a certificate (dominating pure or mixed
+    strategy, margin, where it is tight) or, if undominated, a belief about the
+    opponents under which it is a best response. `margin` > 0 means dominated by
+    that much; <= 0 is the distance from being dominated."""
+    g, ordinal = _game(game)
+    i = _player(g, player)
+    a = _strategy(g, i, strategy)
+    for kind, by in (("strict", "pure"), ("strict", "mixed"), ("weak", "pure"), ("weak", "mixed")):
+        if ordinal and by == "mixed":
+            continue
+        c = D.check_dominated(g, i, a, kind, by)
+        if c:
+            return _jsonable({"player": g.players[i], "strategy": g.label(i, a), "dominated": True,
+                              "certificate": c.to_dict()})
+    out = {"player": g.players[i], "strategy": g.label(i, a), "dominated": False}
+    if not ordinal:
+        w = D.best_response_witness(g, i, a)
+        out.update(margin=D.dominance_margin(g, i, a),
+                   best_response_to={" & ".join(k): v for k, v in w.belief.items()},
+                   best_response_slack=w.slack)
+    return _jsonable(out)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def eliminate_dominated(game: GameArg, kind: Literal["strict", "weak"] = "strict",
+                        by: Literal["pure", "mixed"] = "mixed", robust: bool = False) -> dict[str, Any]:
+    """Iterated elimination, removing every dominated strategy of every player each
+    round. kind='strict' is order-independent; kind='weak' is iterated admissibility
+    (one canonical order, see elimination_orders for all). robust=True requires
+    dominance for every payoff in the given intervals."""
+    g, ordinal = _game(game)
+    if ordinal and by == "mixed":
+        _no_ordinal(True, "mixed-strategy dominance")
+    return _jsonable(D.iterated_elimination(g, kind, by, robust=robust))
+
+
+@mcp.tool(annotations=READ_ONLY)
+def elimination_orders(game: GameArg, kind: Literal["strict", "weak"] = "weak",
+                       by: Literal["pure", "mixed"] = "pure",
+                       step: Literal["strategy", "player"] = "strategy",
+                       max_states: Annotated[int, Field(ge=1, le=MAX_GRAPH_STATES)] = 5000) -> dict[str, Any]:
+    """Explore every elimination order and list each distinct end state with one
+    order that reaches it. step='strategy' removes one strategy per step;
+    step='player' removes all of one player's dominated strategies per step.
+    `truncated` = True means the search hit max_states and the list may be incomplete."""
+    g, ordinal = _game(game)
+    if ordinal and by == "mixed":
+        _no_ordinal(True, "mixed-strategy dominance")
+    return _jsonable(D.elimination_graph(g, kind, by, step=step, max_states=max_states).summary())
+
+
+@mcp.tool(annotations=READ_ONLY)
+def find_equilibria(game: GameArg) -> dict[str, Any]:
+    """Pure Nash equilibria (any number of players) and, for 2-player games, all
+    mixed equilibria found by support enumeration on the game left after strict
+    elimination. Each mixed equilibrium reports its nash_gap (0 = exact)."""
+    g, ordinal = _game(game)
+    out: dict[str, Any] = {"pure_nash": [list(g.profile_label(p)) for p in E.pure_nash(g)]}
+    if g.n == 2 and not ordinal:
+        red = D.iterated_elimination(g, "strict", "mixed").game
+        if sum(red.shape) > MAX_SUPPORT_ENUM:
+            out["mixed_nash_note"] = (f"reduced game {red.shape} too large for support enumeration "
+                                      f"(limit m1+m2 <= {MAX_SUPPORT_ENUM})")
+        else:
+            eqs = []
+            for xr, yr in E.support_enumeration(red):
+                x, y = np.zeros(g.shape[0]), np.zeros(g.shape[1])
+                x[red.survivors[0]], y[red.survivors[1]] = xr, yr
+                eqs.append({g.players[0]: {g.label(0, a): float(x[a]) for a in np.flatnonzero(x > 1e-9)},
+                            g.players[1]: {g.label(1, b): float(y[b]) for b in np.flatnonzero(y > 1e-9)},
+                            "payoffs": dict(zip(g.players, g.expected_payoffs([x, y]).tolist())),
+                            "nash_gap": E.nash_gap(g, [x, y])})
+            out["nash"] = eqs
+    elif g.n > 2:
+        out["mixed_nash_note"] = "mixed equilibria for n > 2 players: use simulate_dynamics or CE"
+    return _jsonable(out)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def correlated_equilibrium(game: GameArg, kind: Literal["CE", "CCE"] = "CE",
+                           objective: Literal["welfare", "egalitarian", "feasible"] = "welfare",
+                           maximize: bool = True) -> dict[str, Any]:
+    """Optimal correlated (CE) or coarse correlated (CCE) equilibrium by linear
+    programming. objective: total welfare, egalitarian (max-min payoff), or any
+    feasible point. maximize=False gives the worst one (price-of-anarchy bounds)."""
+    g, ordinal = _game(game)
+    _no_ordinal(ordinal, "correlated equilibrium")
+    res = E.correlated_equilibrium(g, kind, objective, maximize=maximize)
+    if res is None:
+        raise ToolError("LP failed to find an equilibrium")
+    mu, v = res
+    return _jsonable({"kind": kind, "objective": objective, "maximize": maximize,
+                      "distribution": {" , ".join(g.profile_label(p)): float(mu[p])
+                                       for p in zip(*np.nonzero(mu > 1e-9))},
+                      "payoffs": dict(zip(g.players, v.tolist())),
+                      "gaps": E.joint_gaps(g, mu)})
+
+
+@mcp.tool(name="pareto_tradeoff", annotations=READ_ONLY)
+def pareto_tradeoff_tool(
+    game: GameArg,
+    alpha: Annotated[float, Field(ge=0, le=1, description="1 = best for player_a, 0 = best for player_b, 0.5 = balanced")] = 0.5,
+    player_a: PlayerArg = 0,
+    player_b: PlayerArg = 1,
+    over: Literal["CE", "CCE", "nash", "pure"] = "CE",
+    weights: Annotated[list[float] | None, Field(description="Optional: one non-negative weight per player; overrides alpha/player_a/player_b")] = None,
+) -> dict[str, Any]:
+    """Pick the Pareto-optimal outcome that favours player_a over player_b by alpha.
+    `over` is the allowed set: correlated equilibria (CE), coarse correlated (CCE),
+    Nash equilibria (nash), or all pure profiles (pure). Uses normalised weighted
+    Chebyshev scalarisation plus a Pareto-improvement stage; pareto_gap = 0 means
+    the result was verified Pareto-optimal within the set."""
+    g, ordinal = _game(game)
+    if over != "pure":
+        _no_ordinal(ordinal, f"trade-offs over {over}")
+    a, b = _player(g, player_a), _player(g, player_b)
+    try:
+        return _jsonable(pareto_tradeoff(g, alpha, (a, b), over, weights))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+
+
+@mcp.tool(name="pareto_frontier", annotations=READ_ONLY)
+def pareto_frontier_tool(game: GameArg, player_a: PlayerArg = 0, player_b: PlayerArg = 1,
+                         over: Literal["CE", "CCE", "nash", "pure"] = "CE") -> dict[str, Any]:
+    """Pareto frontier of (player_a's payoff, player_b's payoff) over the allowed set,
+    sorted by player_a's payoff. For CE/CCE these are the exact frontier vertices
+    (points between consecutive vertices are also achievable)."""
+    g, ordinal = _game(game)
+    if over != "pure":
+        _no_ordinal(ordinal, f"frontier over {over}")
+    a, b = _player(g, player_a), _player(g, player_b)
+    try:
+        pts = pareto_frontier(g, (a, b), over)
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+    return _jsonable({"over": over, "players": [g.players[a], g.players[b]], "points": pts})
+
+
+@mcp.tool(annotations=READ_ONLY)
+def payoff_sensitivity(game: GameArg, top: Annotated[int, Field(ge=1, le=50)] = 10) -> dict[str, Any]:
+    """For games with [low, high] interval payoffs: which strict-dominance conclusions
+    hold for every payoff in the intervals (robust) versus only at the midpoints,
+    and the few uncertain payoffs that would settle the difference, as questions
+    with thresholds. Returns empty targets for games without intervals."""
+    g, ordinal = _game(game)
+    _no_ordinal(ordinal, "sensitivity analysis")
+    if not g.has_intervals:
+        return {"has_intervals": False, "targets": [], "questions": [],
+                "note": "no interval payoffs given; every conclusion is exact"}
+    rv = robust_vs_nominal(g)
+    t = elicitation_targets(g, top=top)
+    return _jsonable({"has_intervals": True, "nominal_survivors": rv["nominal_survivors"],
+                      "robust_survivors": rv["robust_survivors"], "targets": t,
+                      "questions": questions(t)})
+
+
+@mcp.tool(annotations=READ_ONLY)
+def simulate_dynamics(
+    game: GameArg,
+    method: Literal["regret_matching", "swap_regret_matching", "fictitious_play", "replicator", "logit_qre"] = "regret_matching",
+    iterations: Annotated[int, Field(ge=1, le=MAX_ITERS)] = 5000,
+    lam: Annotated[float, Field(gt=0, le=1e4, description="logit_qre precision")] = 5.0,
+) -> dict[str, Any]:
+    """Run a learning dynamic (deterministic). Regret matching: empirical play
+    approaches the CCE set; swap regret: the CE set; fictitious play converges to
+    Nash in zero-sum/potential games; replicator removes dominated strategies;
+    logit_qre returns the quantal response equilibrium at precision lam."""
+    g, ordinal = _game(game)
+    _no_ordinal(ordinal, "learning dynamics")
+
+    def marg(xs):
+        return {g.players[i]: {g.label(i, s): float(x[s]) for s in range(len(x))} for i, x in enumerate(xs)}
+
+    if method == "logit_qre":
+        xs = Dyn.logit_qre(g, lam, iters=iterations)
+        return _jsonable({"method": method, "lam": lam, "strategy": marg(xs),
+                          "nash_gap": E.nash_gap(g, xs)})
+    if method in ("regret_matching", "swap_regret_matching"):
+        r = Dyn.regret_matching(g, iterations, swap=method == "swap_regret_matching")
+    elif method == "fictitious_play":
+        r = Dyn.fictitious_play(g, iterations)
+    else:
+        r = Dyn.replicator(g, iterations)
+    return _jsonable({"method": method, "iterations": iterations,
+                      "average_strategy": marg(r.average), "last_strategy": marg(r.last),
+                      "nash_gap_of_average": E.nash_gap(g, r.average),
+                      "joint_gaps": E.joint_gaps(g, r.joint)})
+
+
+@mcp.tool(annotations=READ_ONLY)
+def list_library_games() -> dict[str, Any]:
+    """Names and one-line descriptions of the built-in example games. Any name can
+    be passed as `game` to the other tools."""
+    return {name: (f.__doc__ or "").strip() for name, f in library.ALL.items()}
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_game_spec(game: GameArg) -> dict[str, Any]:
+    """Return a game (e.g. a library game) as a GameSpec, to inspect or edit it."""
+    g, _ = _game(game)
+    return _jsonable(game_to_spec(g))
+
+
+# --------------------------------------------------------------- resources
+@mcp.resource("gamelab://schema/game-spec", name="GameSpec JSON schema", mime_type="application/json")
+def game_spec_schema() -> str:
+    return resources.files("gamelab").joinpath("game_spec.schema.json").read_text()
+
+
+@mcp.resource("gamelab://library/{name}", name="Library game", mime_type="application/json")
+def library_game(name: str) -> str:
+    if name not in library.ALL:
+        raise ValueError(f"unknown library game {name!r}")
+    return json.dumps(game_to_spec(library.ALL[name]()))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="gamelab-mcp", description=__doc__.split("\n")[0])
+    p.add_argument("--http", action="store_true", help="serve streamable HTTP instead of stdio")
+    p.add_argument("--host", default="127.0.0.1", help="HTTP bind address (default: localhost only)")
+    p.add_argument("--port", type=int, default=8000)
+    args = p.parse_args(argv)
+    if args.http:
+        mcp.run("streamable-http", host=args.host, port=args.port)
+    else:
+        mcp.run("stdio")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,13 +1,13 @@
 """One call that runs the whole pipeline and returns a JSON-able report,
-plus a Markdown narrator. The report is what you would hand to an LLM to
-explain; the certificates make every claim checkable."""
+plus a Markdown renderer. Every claim carries a certificate (dominating mix,
+belief witness, equilibrium) so it can be checked independently."""
 from __future__ import annotations
 
 import numpy as np
 
 from . import dominance as D
 from . import equilibria as E
-from .elicit import elicitation_targets, questions, robust_vs_nominal
+from .sensitivity import elicitation_targets, questions, robust_vs_nominal
 from .game import Game
 
 
@@ -112,7 +112,7 @@ def to_markdown(rep: dict) -> str:
 
     rounds("Iterated strict dominance (mixed dominators)", rep["iesds_mixed"])
     if rep["mixed_dominance_matters"]:
-        L.append("> Pure-strategy dominance alone (the original st.py) would stop earlier: "
+        L.append("> Pure-strategy dominance alone would stop earlier: "
                  f"{rep['iesds_pure']['survivors']}\n")
     rounds("Iterated admissibility (weak dominance, all at once)", rep["iterated_admissibility"])
 

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gamelab"
+version = "0.2.0"
+description = "Certificate-producing game theory for finite normal-form games"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "scipy>=1.10"]
+
+[project.optional-dependencies]
+# the MCP server needs Python >= 3.11 (mcp 2.x)
+mcp = ["mcp>=2.4,<3"]
+dev = ["pytest>=8", "anyio>=4", "mcp>=2.4,<3"]
+
+[project.scripts]
+gamelab = "gamelab.__main__:main"
+gamelab-mcp = "gamelab.mcp_server:main"
+
+[tool.setuptools]
+packages = ["gamelab"]
+
+[tool.setuptools.package-data]
+gamelab = ["game_spec.schema.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

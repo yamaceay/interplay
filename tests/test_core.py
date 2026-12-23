@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(__file__))
 
 # --------------------------------------------------------------- representation
 def test_legacy_json_loads():
-    g = Game.load(os.path.join(ROOT, "payoff.json"))
+    g = Game.load(os.path.join(ROOT, "examples", "legacy_4x4.json"))
     assert g.shape == (4, 4) and gl.equilibria.is_constant_sum(g)
 
 
@@ -193,12 +193,10 @@ def test_analyze_runs_and_serialises():
         assert gl.to_markdown(rep)
 
 
-def test_ai_tools_on_example_spec():
-    from gamelab.ai.tools import tool_analyze, tool_next_questions, tool_why_not
+def test_example_spec_end_to_end():
     spec = json.load(open(os.path.join(ROOT, "examples", "price_war_spec.json")))
-    rep = tool_analyze(spec)
+    g, ordinal = gl.load_game(spec)
+    assert not ordinal and g.has_intervals
+    rep = gl.analyze(g)
     assert rep["robust"]["robust_survivors"]["Café A"] == ["Match", "Discount"]
-    q = tool_next_questions(spec)["questions"]
-    assert len(q) == 1 and "below 3" in q[0]
-    assert tool_why_not(spec, "Café A", "Match")["dominated"]
-    assert not tool_why_not(spec, "Café B", "Premium")["dominated"]
+    assert len(rep["robust"]["questions"]) == 1 and "below 3" in rep["robust"]["questions"][0]
