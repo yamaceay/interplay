@@ -4,9 +4,9 @@ import os
 import numpy as np
 import pytest
 
-import gamelab as gl
-from gamelab import library as lib
-from gamelab.spec import SpecError, game_to_spec, load_game, spec_to_game
+import interplay as ip
+from interplay import library as lib
+from interplay.spec import SpecError, game_to_spec, load_game, spec_to_game
 
 ROOT = os.path.dirname(os.path.dirname(__file__))
 
@@ -100,4 +100,4 @@ def test_load_game_rejects(obj):
 
 def test_spec_error_is_value_error():
     assert issubclass(SpecError, ValueError)
-    assert gl.SpecError is SpecError
+    assert ip.SpecError is SpecError

@@ -1,4 +1,4 @@
-"""gamelab -- a certificate-producing game theory toolkit for finite games.
+"""interplay -- a certificate-producing game theory toolkit for finite games.
 
 The organising idea ("deviation ansatz"): every concept is a quantified linear
 statement about deviation gains D_i[a->b](s_-i) = u_i(b, s_-i) - u_i(a, s_-i).

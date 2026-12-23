@@ -1,9 +1,9 @@
-"""MCP server exposing gamelab's solvers as tools.
+"""MCP server exposing interplay's solvers as tools.
 
-Run:  gamelab-mcp            (stdio; or `python -m gamelab.mcp_server`)
-      gamelab-mcp --http [--host 127.0.0.1] [--port 8000]   (streamable HTTP at /mcp)
+Run:  interplay-mcp            (stdio; or `python -m interplay.mcp_server`)
+      interplay-mcp --http [--host 127.0.0.1] [--port 8000]   (streamable HTTP at /mcp)
 
-Every tool takes a ``game`` argument in any format ``gamelab.spec.load_game``
+Every tool takes a ``game`` argument in any format ``interplay.spec.load_game``
 accepts: a GameSpec ({"players", "strategies", "outcomes"}), a compact tensor
 ({"payoffs": [...]} or {"bimatrix": [A, B]}), or a library name string such as
 "chicken". All tools are read-only and deterministic. Bad input comes back as
@@ -53,7 +53,7 @@ READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotent
                             openWorldHint=False)
 
 mcp = MCPServer(
-    name="gamelab",
+    name="interplay",
     instructions=(
         "Solvers for finite normal-form games: dominance with certificates, iterated "
         "elimination (all orders), Nash / correlated equilibria, Pareto trade-offs, "
@@ -367,12 +367,12 @@ def get_game_spec(game: GameArg) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------- resources
-@mcp.resource("gamelab://schema/game-spec", name="GameSpec JSON schema", mime_type="application/json")
+@mcp.resource("interplay://schema/game-spec", name="GameSpec JSON schema", mime_type="application/json")
 def game_spec_schema() -> str:
-    return resources.files("gamelab").joinpath("game_spec.schema.json").read_text()
+    return resources.files("interplay").joinpath("game_spec.schema.json").read_text()
 
 
-@mcp.resource("gamelab://library/{name}", name="Library game", mime_type="application/json")
+@mcp.resource("interplay://library/{name}", name="Library game", mime_type="application/json")
 def library_game(name: str) -> str:
     if name not in library.ALL:
         raise ValueError(f"unknown library game {name!r}")
@@ -380,7 +380,7 @@ def library_game(name: str) -> str:
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="gamelab-mcp", description=__doc__.split("\n")[0])
+    p = argparse.ArgumentParser(prog="interplay-mcp", description=__doc__.split("\n")[0])
     p.add_argument("--http", action="store_true", help="serve streamable HTTP instead of stdio")
     p.add_argument("--host", default="127.0.0.1", help="HTTP bind address (default: localhost only)")
     p.add_argument("--port", type=int, default=8000)

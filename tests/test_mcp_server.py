@@ -14,9 +14,9 @@ mcp_pkg = pytest.importorskip("mcp")
 
 from mcp import Client, StdioServerParameters  # noqa: E402
 
-from gamelab import library as lib  # noqa: E402
-from gamelab.mcp_server import MAX_CELLS, mcp  # noqa: E402
-from gamelab.spec import game_to_spec  # noqa: E402
+from interplay import library as lib  # noqa: E402
+from interplay.mcp_server import MAX_CELLS, mcp  # noqa: E402
+from interplay.spec import game_to_spec  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(__file__))
 pytestmark = pytest.mark.anyio
@@ -67,18 +67,18 @@ async def test_tool_surface(client):
 
 async def test_resources(client):
     res = await client.list_resources()
-    assert [str(r.uri) for r in res.resources] == ["gamelab://schema/game-spec"]
-    schema = json.loads((await client.read_resource("gamelab://schema/game-spec")).contents[0].text)
+    assert [str(r.uri) for r in res.resources] == ["interplay://schema/game-spec"]
+    schema = json.loads((await client.read_resource("interplay://schema/game-spec")).contents[0].text)
     assert schema["required"] == ["players", "strategies", "outcomes"]
     tpl = await client.list_resource_templates()
-    assert [t.uri_template for t in tpl.resource_templates] == ["gamelab://library/{name}"]
-    spec = json.loads((await client.read_resource("gamelab://library/chicken")).contents[0].text)
+    assert [t.uri_template for t in tpl.resource_templates] == ["interplay://library/{name}"]
+    spec = json.loads((await client.read_resource("interplay://library/chicken")).contents[0].text)
     assert spec["players"] == ["P1", "P2"] and len(spec["outcomes"]) == 4
 
 
 async def test_unknown_library_resource(client):
     with pytest.raises(Exception):
-        await client.read_resource("gamelab://library/nope")
+        await client.read_resource("interplay://library/nope")
 
 
 async def test_list_library_games(client):
@@ -287,7 +287,7 @@ def _env():
 
 
 async def test_stdio_transport():
-    params = StdioServerParameters(command=sys.executable, args=["-m", "gamelab.mcp_server"],
+    params = StdioServerParameters(command=sys.executable, args=["-m", "interplay.mcp_server"],
                                    env=_env(), cwd=ROOT)
     async with Client(params) as c:
         assert {t.name for t in (await c.list_tools()).tools} == TOOLS
@@ -305,7 +305,7 @@ def _free_port():
 
 async def test_http_transport():
     port = _free_port()
-    proc = subprocess.Popen([sys.executable, "-m", "gamelab.mcp_server", "--http", "--port", str(port)],
+    proc = subprocess.Popen([sys.executable, "-m", "interplay.mcp_server", "--http", "--port", str(port)],
                             env=_env(), cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         deadline = time.time() + 20

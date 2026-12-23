@@ -1,5 +1,5 @@
 """GameSpec: a readable JSON format for finite normal-form games, plus one loader
-that accepts every format gamelab understands.
+that accepts every format interplay understands.
 
 GameSpec (schema: game_spec.schema.json)::
 

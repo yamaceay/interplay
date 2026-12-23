@@ -1,8 +1,8 @@
-"""CLI:  gamelab analyze GAME.json [--json]
-        gamelab eliminate GAME.json [--strict]       (all weak-elimination end states, or IESDS)
-        gamelab tradeoff GAME.json --alpha 0.7 [--over CE|CCE|nash|pure] [--frontier]
-        gamelab demo NAME | list
-        gamelab random 3 3 [--seed 1]
+"""CLI:  interplay analyze GAME.json [--json]
+        interplay eliminate GAME.json [--strict]       (all weak-elimination end states, or IESDS)
+        interplay tradeoff GAME.json --alpha 0.7 [--over CE|CCE|nash|pure] [--frontier]
+        interplay demo NAME | list
+        interplay random 3 3 [--seed 1]
 GAME.json may be a GameSpec, a compact {"payoffs": ...} object, or a bare payoff tensor.
 """
 import argparse
@@ -54,7 +54,7 @@ def _eliminate(game: Game, strict: bool):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="gamelab", description="Game theory for finite normal-form games.")
+    p = argparse.ArgumentParser(prog="interplay", description="Game theory for finite normal-form games.")
     sub = p.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("analyze", help="full report"); a.add_argument("path")
     a.add_argument("--json", action="store_true")
@@ -78,7 +78,7 @@ def main(argv=None):
     try:
         if args.cmd == "demo":
             if args.name not in library.ALL:
-                p.error(f"unknown demo {args.name!r}; try 'gamelab demo list'")
+                p.error(f"unknown demo {args.name!r}; try 'interplay demo list'")
             game = library.ALL[args.name]()
         elif args.cmd == "random":
             game = Game.random(args.shape, seed=args.seed)

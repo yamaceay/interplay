@@ -1,8 +1,9 @@
-# gamelab
+# interplay
 
-Game theory for finite normal-form games, where every conclusion comes with a certificate
-you can check: the dominating mixture and its margin, the belief that makes a strategy a
-best response, the equilibrium gap.
+Game theory is the study of decisions that depend on each other: the best choice for each
+player depends on what the others choose. `interplay` solves finite normal-form games, and
+every conclusion comes with a certificate you can check: the dominating mixture and its
+margin, the belief that makes a strategy a best response, the equilibrium gap.
 
 | area | what you get |
 |---|---|
@@ -26,31 +27,31 @@ pytest -q
 ## Command line
 
 ```bash
-gamelab demo list                                        # built-in example games
-gamelab demo chicken                                     # full report
-gamelab analyze examples/price_war_spec.json             # interval payoffs -> robust conclusions
-gamelab eliminate examples/legacy_4x4.json               # every weak-elimination end state
-gamelab eliminate examples/legacy_4x4.json --strict      # IESDS with mixed dominators
-gamelab tradeoff examples/price_war_spec.json --alpha 0.8 --over CE
-gamelab tradeoff examples/price_war_spec.json --frontier --over CE
+interplay demo list                                        # built-in example games
+interplay demo chicken                                     # full report
+interplay analyze examples/price_war_spec.json             # interval payoffs -> robust conclusions
+interplay eliminate examples/legacy_4x4.json               # every weak-elimination end state
+interplay eliminate examples/legacy_4x4.json --strict      # IESDS with mixed dominators
+interplay tradeoff examples/price_war_spec.json --alpha 0.8 --over CE
+interplay tradeoff examples/price_war_spec.json --frontier --over CE
 ```
 
 ## Python
 
 ```python
-import gamelab as gl
+import interplay as ip
 
-g = gl.library.chicken()
-gl.iterated_elimination(g, "strict", "mixed").survivors
-gl.correlated_equilibrium(g, "CE", "welfare")            # 10.5 total, beats every Nash equilibrium
-gl.pareto_tradeoff(g, alpha=0.75, over="CE")["payoffs"]  # {'P1': 5.97, 'P2': 3.91}, Pareto-optimal
-gl.pareto_frontier(g, over="CE")                         # (2,7) - (5.25,5.25) - (7,2)
-print(gl.to_markdown(gl.analyze(g)))
+g = ip.library.chicken()
+ip.iterated_elimination(g, "strict", "mixed").survivors
+ip.correlated_equilibrium(g, "CE", "welfare")            # 10.5 total, beats every Nash equilibrium
+ip.pareto_tradeoff(g, alpha=0.75, over="CE")["payoffs"]  # {'P1': 5.97, 'P2': 3.91}, Pareto-optimal
+ip.pareto_frontier(g, over="CE")                         # (2,7) - (5.25,5.25) - (7,2)
+print(ip.to_markdown(ip.analyze(g)))
 ```
 
 ## Game formats
 
-A **GameSpec** (`gamelab/game_spec.schema.json`) names everything:
+A **GameSpec** (`interplay/game_spec.schema.json`) names everything:
 
 ```json
 {"players": ["Café A", "Café B"],
@@ -65,15 +66,15 @@ The compact form `{"payoffs": tensor}`, with shape `(m_1, ..., m_n, n)`, and
 ## MCP server
 
 ```bash
-gamelab-mcp                       # stdio
-gamelab-mcp --http --port 8000    # streamable HTTP at http://127.0.0.1:8000/mcp
-claude mcp add gamelab -- "$(which gamelab-mcp)"   # register with Claude Code
+interplay-mcp                       # stdio
+interplay-mcp --http --port 8000    # streamable HTTP at http://127.0.0.1:8000/mcp
+claude mcp add interplay -- "$(which interplay-mcp)"   # register with Claude Code
 ```
 
 Tools: `analyze_game`, `check_strategy`, `eliminate_dominated`, `elimination_orders`,
 `find_equilibria`, `correlated_equilibrium`, `pareto_tradeoff`, `pareto_frontier`,
 `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
-Resources: `gamelab://schema/game-spec`, `gamelab://library/{name}`.
+Resources: `interplay://schema/game-spec`, `interplay://library/{name}`.
 Every tool takes `game` as a GameSpec, a compact tensor, or a library game name.
 
 ## The organising idea
@@ -81,4 +82,4 @@ Every tool takes `game` as a GameSpec, a compact tensor, or a library game name.
 For player *i*, `D_i[a→b](s₋ᵢ) = u_i(b,s₋ᵢ) − u_i(a,s₋ᵢ)` is the gain from switching from *a* to *b*.
 Dominance, never-best-response, CE, CCE and Nash are all linear (Nash: bilinear) conditions
 on this one tensor, with different quantifiers. Regret-learning dynamics are the online version
-of the same conditions. See `gamelab/deviation.py`.
+of the same conditions. See `interplay/deviation.py`.

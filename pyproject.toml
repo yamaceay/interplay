@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "gamelab"
+name = "interplay"
 version = "0.2.0"
 description = "Certificate-producing game theory for finite normal-form games"
 readme = "README.md"
@@ -17,14 +17,14 @@ mcp = ["mcp>=2.4,<3"]
 dev = ["pytest>=8", "anyio>=4", "mcp>=2.4,<3"]
 
 [project.scripts]
-gamelab = "gamelab.__main__:main"
-gamelab-mcp = "gamelab.mcp_server:main"
+interplay = "interplay.__main__:main"
+interplay-mcp = "interplay.mcp_server:main"
 
 [tool.setuptools]
-packages = ["gamelab"]
+packages = ["interplay"]
 
 [tool.setuptools.package-data]
-gamelab = ["game_spec.schema.json"]
+interplay = ["game_spec.schema.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
