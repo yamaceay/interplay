@@ -1,6 +1,7 @@
 """CLI:  interplay analyze GAME.json [--json]
         interplay eliminate GAME.json [--strict]       (all weak-elimination end states, or IESDS)
         interplay tradeoff GAME.json --alpha 0.7 [--over CE|CCE|nash|pure] [--frontier]
+        interplay bargain GAME.json [--rule nash|kalai_smorodinsky|egalitarian] [--over CE|CCE|hull]
         interplay demo NAME | list
         interplay random 3 3 [--seed 1]
 GAME.json may be a GameSpec, a compact {"payoffs": ...} object, or a bare payoff tensor.
@@ -13,6 +14,7 @@ import numpy as np
 
 from . import library
 from .analyze import analyze, to_markdown
+from .bargaining import RULES, SETS, bargaining_solution
 from .dominance import elimination_graph, iterated_elimination
 from .game import Game
 from .spec import SpecError, load_game
@@ -66,6 +68,13 @@ def main(argv=None):
     t.add_argument("--over", choices=["CE", "CCE", "nash", "pure"], default="CE")
     t.add_argument("--players", type=int, nargs=2, default=[0, 1], metavar=("A", "B"))
     t.add_argument("--frontier", action="store_true", help="print the whole frontier instead")
+    b = sub.add_parser("bargain", help="bargaining solution over a disagreement point")
+    b.add_argument("path"); b.add_argument("--rule", choices=RULES, default="nash")
+    b.add_argument("--alpha", type=float, default=0.5, help="bargaining power of player A")
+    b.add_argument("--over", choices=SETS, default="CE")
+    b.add_argument("--players", type=int, nargs=2, default=[0, 1], metavar=("A", "B"))
+    b.add_argument("--weights", type=float, nargs="+", help="one per player; overrides --alpha")
+    b.add_argument("--disagreement", type=float, nargs="+", help="one payoff per player (default: maxmin)")
     d = sub.add_parser("demo", help="analyze a library game ('list' to list them)")
     d.add_argument("name"); d.add_argument("--json", action="store_true")
     r = sub.add_parser("random", help="analyze a random game"); r.add_argument("shape", type=int, nargs="+")
@@ -91,9 +100,11 @@ def main(argv=None):
         print(str(game) + "\n")
         _eliminate(game, args.strict)
         return
-    if args.cmd == "tradeoff":
+    if args.cmd in ("tradeoff", "bargain"):
         try:
-            out = (pareto_frontier(game, args.players, args.over) if args.frontier
+            out = (bargaining_solution(game, args.rule, args.alpha, args.players, args.over,
+                                       args.weights, args.disagreement) if args.cmd == "bargain"
+                   else pareto_frontier(game, args.players, args.over) if args.frontier
                    else pareto_tradeoff(game, args.alpha, args.players, args.over))
         except ValueError as exc:
             p.error(str(exc))

@@ -23,7 +23,7 @@ pytestmark = pytest.mark.anyio
 
 TOOLS = {"analyze_game", "check_strategy", "eliminate_dominated", "elimination_orders",
          "find_equilibria", "correlated_equilibrium", "pareto_tradeoff", "pareto_frontier",
-         "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
+         "bargaining_solution", "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
 GAME_TOOLS = sorted(TOOLS - {"list_library_games"})
 CAFE = json.load(open(os.path.join(ROOT, "examples", "price_war_spec.json")))
 
@@ -167,6 +167,15 @@ async def test_frontier_via_mcp(client):
     assert pts == pytest.approx([2, 7, 5.25, 5.25, 7, 2])
 
 
+async def test_bargaining_via_mcp(client):
+    out = await ok(client, "bargaining_solution", {"game": "chicken", "over": "hull", "alpha": 0.9})
+    assert list(out["payoffs"].values()) == pytest.approx([6.5, 4], abs=1e-5)
+    assert out["optimality_gap"] < 1e-6 and out["pareto_verified"]
+    w = await ok(client, "bargaining_solution",
+                 {"game": "three_player_public_goods", "weights": [1, 1, 1], "over": "hull"})
+    assert "alpha" not in w and min(w["gains"].values()) > 0
+
+
 async def test_cafe_sensitivity(client):
     out = await ok(client, "payoff_sensitivity", {"game": CAFE})
     assert out["has_intervals"] and len(out["questions"]) == 1 and "below 3" in out["questions"][0]
@@ -244,6 +253,10 @@ def _spec(**kw):
     ("pareto_tradeoff", {"game": "chicken", "over": "everything"}, "validation error"),
     ("pareto_tradeoff", {"game": _spec(scale="ordinal")}, "ordinal"),
     ("correlated_equilibrium", {"game": _spec(scale="ordinal")}, "ordinal"),
+    ("bargaining_solution", {"game": _spec(scale="ordinal")}, "ordinal"),
+    ("bargaining_solution", {"game": "chicken", "rule": "coin_flip"}, "validation error"),
+    ("bargaining_solution", {"game": "chicken", "disagreement": [99, 99]}, "disagreement"),
+    ("bargaining_solution", {"game": "chicken", "disagreement": [1]}, "2 finite numbers"),
     ("eliminate_dominated", {"game": _spec(scale="ordinal")}, "ordinal"),
     ("analyze_game", {"game": _spec(scale="ordinal"), "format": "markdown"}, "ordinal"),
     ("simulate_dynamics", {"game": "chicken", "iterations": 10 ** 7}, "less than or equal"),

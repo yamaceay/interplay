@@ -79,11 +79,15 @@ def _named(game: Game, v) -> dict[str, float]:
     return {p: float(x) + 0.0 for p, x in zip(game.players, v)}
 
 
-# ---------------------------------------------------------- polytope (CE/CCE)
+# ----------------------------------------------------- polytope (CE/CCE/hull)
 class _Polytope:
     def __init__(self, game: Game, kind: str):
         self.game = game
-        self.A, self.b, self.N = ce_polytope(game, kind)
+        if kind == "hull":                                # every lottery over profiles
+            self.N = int(np.prod(game.shape))
+            self.A, self.b = np.zeros((0, self.N)), np.zeros(0)
+        else:
+            self.A, self.b, self.N = ce_polytope(game, kind)
         self.Uf = game.U.reshape(self.N, game.n)          # (N, n)
 
     def solve(self, c_mu, c_t=0.0, extra_A=None, extra_b=None, with_t=False, maximize=True):
