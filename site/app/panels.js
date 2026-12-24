@@ -209,6 +209,7 @@ const Panels = {
           el("p", { class: "hint" }, c.necessary === null ? `No strategy at all can sustain “${both(c.profile)}”.`
             : c.necessary <= 0 ? `“${both(c.profile)}” is stable even without a future.`
               : `Below patience ${num(c.necessary)}, no strategy at all can sustain “${both(c.profile)}”.`),
+          r.sweep.isolated.map((p) => el("p", { class: "hint" }, p.subgame_perfect ? `Only at exactly ${num(p.at)} is the threat believable.` : `It also works at exactly ${num(p.at)}.`)),
           rangeTable(["δ", "Nobody cheats", "Threat believable"], segments, num, (x) => [x.nash ? "yes" : "no", x.subgame_perfect ? "yes" : "no"]));
         chart.update();
       };

@@ -70,6 +70,7 @@ def lesson_html(text):
 
 def record_outputs():
     import bridge
+    bridge.trusted = True
     for path in lessons():
         fresh = [True]
 

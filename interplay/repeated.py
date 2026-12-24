@@ -22,11 +22,13 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 import numpy as np
+from scipy.optimize import brentq
+from scipy.special import bdtrc
 
 from .deviation import lp
 from .equilibria import maxmin, nash_2p, pure_nash
 from .game import Game
-from .traits import _index, _named, _segments
+from .traits import _index, _named
 
 MAX_STATES = 400
 STRATEGIES = ("grim_trigger", "tit_for_tat", "win_stay_lose_shift", "always_target", "always_punishment")
@@ -228,11 +230,12 @@ class _Automaton:
 
     def check(self, delta: float) -> dict:
         """Values, the best gain from deviating at the start (Nash) and after the worst
-        history (subgame perfection), and where the latter happens."""
+        history (subgame perfection), where the latter happens, and each player's best
+        policy (an action per state) against the others."""
         V = self._values(self.U, self.next, delta)
         S = np.arange(len(self.states))
         tol = 1e-10 * max(1.0, float(np.abs(self.game.U).max()))
-        nash, perfect, where = [], 0.0, None
+        nash, perfect, where, policies = [], 0.0, None, []
         for i in range(self.game.n):
             Q = (1 - delta) * self.dev_U[i] + delta * V[self.dev_next[i], i]
             gain = Q.max(axis=1) - V[:, i]                       # one-shot deviations suffice
@@ -249,7 +252,8 @@ class _Automaton:
                 policy[better] = Q.argmax(axis=1)[better]
                 best = self._values(self.dev_U[i][S, policy], self.dev_next[i][S, policy], delta)
             nash.append(max(0.0, float(best[0] - V[0, i])))
-        return {"V": V, "nash": np.array(nash), "perfect": perfect, "where": where}
+            policies.append(tuple(policy.tolist()))
+        return {"V": V, "nash": np.array(nash), "perfect": perfect, "where": where, "best": policies}
 
 
 def _setup(game, strategies, target, punishment, punish_rounds):
@@ -314,47 +318,134 @@ def repeated_strategies(game: Game, strategies, target: Sequence, delta: float,
     return out
 
 
+# Exact thresholds. Following a policy, play runs through some states once and then repeats
+# a cycle of length L, so value / (1 - delta) = (a polynomial in delta) / (1 - delta^L).
+# Every incentive condition thus changes sign only at a root of a polynomial.
+MAX_DEGREE = 60           # above this, roots are found by scanning instead
+
+
+def _streams(now: np.ndarray, nxt: np.ndarray) -> list[tuple[np.ndarray, int]]:
+    """For each state (p, L), with value / (1 - delta) = p(delta) / (1 - delta^L);
+    p holds coefficients, lowest power first."""
+    out = []
+    for s in range(len(nxt)):
+        seen, q = {}, s
+        while q not in seen:
+            seen[q] = len(seen)
+            q = int(nxt[q])
+        u, k, L = now[list(seen)], seen[q], len(seen) - seen[q]
+        p = np.zeros(k + L)
+        p[:k + L] += u                       # start + delta^k * cycle ...
+        p[L:] -= u[:k]                       # ... - delta^L * start
+        out.append((p, L))
+    return out
+
+
+def _difference(a, b, extra: float = 0.0, shift: int = 0) -> np.ndarray:
+    """Coefficients of (extra + delta^shift * a - b), times its positive denominators."""
+    (p, L), (q, M) = a, b
+    p = np.r_[np.zeros(shift), p]
+    whole = lambda n: np.r_[1.0, np.zeros(n - 1), -1.0]          # 1 - delta^n
+    if L == M:
+        terms, denominator = [p, -q], whole(L)
+    else:
+        terms, denominator = [np.convolve(p, whole(M)), -np.convolve(q, whole(L))], np.convolve(whole(L), whole(M))
+    out = np.zeros(max(map(len, [*terms, denominator])))
+    for t in [*terms, extra * denominator]:
+        out[:len(t)] += t
+    return out
+
+
+def _roots(polynomials: list[np.ndarray], low: float, high: float) -> tuple[list[float], bool]:
+    """Every root in [low, high], and whether none can have been missed."""
+    found, exact, done = [], True, set()
+    for c in polynomials:
+        size = np.abs(c).max(initial=0.0)
+        if size <= 1e-12:
+            continue
+        c = np.where(np.abs(c) <= 1e-13 * size, 0.0, c) / size
+        c = c[:np.flatnonzero(c)[-1] + 1]
+        c = c / c[-1]
+        key = tuple(np.round(c, 12))
+        if len(c) < 2 or key in done:
+            continue
+        done.add(key)
+        if len(c) <= MAX_DEGREE + 1:
+            r = np.roots(c[::-1])
+            r = r[np.abs(r.imag) <= 1e-6].real                   # a double root may split in two
+        else:
+            exact = False
+            x = np.linspace(low, high, 4001)
+            y = np.polynomial.polynomial.polyval(x, c)
+            r = np.array([brentq(np.polynomial.polynomial.polyval, a, b, args=(c,), xtol=1e-14)
+                          for a, b, ya, yb in zip(x, x[1:], y, y[1:]) if ya * yb < 0] + list(x[y == 0]))
+        found += [min(max(float(x), low), high) for x in r if low - 1e-9 <= x <= high + 1e-9]
+    return found, exact
+
+
 def patience_sweep(game: Game, strategies, target: Sequence, punishment: Sequence | None = None,
-                   punish_rounds: int | None = None, low: float = 0.0, high: float = 0.99,
-                   grid: int = 100) -> dict:
+                   punish_rounds: int | None = None, low: float = 0.0, high: float = 0.99) -> dict:
     """For which patience are these strategies (as in ``repeated_strategies``) an equilibrium?
 
-    Returns the ``thresholds`` where the answer changes and the ``segments`` between them.
-    Changes are located on a grid and refined by bisection, so a condition that holds only
-    inside one grid step, or at a single delta, is missed."""
+    Returns the ``thresholds`` where the answer changes, the ``segments`` between them, and
+    ``isolated``: single values of delta at which more holds than on either side (tit-for-tat
+    can be subgame-perfect at exactly one delta). The conditions are polynomial in delta and the
+    thresholds are their roots, so narrow windows are not missed. The one exception: strategies
+    whose play takes more than about 60 rounds to repeat are scanned at 4001 points, and
+    ``exact`` is False."""
     if not 0 <= low < high < 1:
         raise ValueError(f"need 0 <= low < high < 1, got {low}, {high}")
     A, target, punishment = _setup(game, strategies, target, punishment, punish_rounds)
-    tol = _tolerance(game)
+    tol, S = _tolerance(game), np.arange(len(A.states))
+    names = ("nash", "subgame_perfect")
+    planned = [_streams(A.U[:, i], A.next) for i in range(game.n)]
 
-    def holds(d):
-        r = A.check(d)
-        return bool(r["nash"].max() <= tol), bool(r["perfect"] <= tol)
+    def conditions(i, policy):
+        """Where can ``policy`` stop being i's best, or its advantage over the plan change sign?"""
+        nxt = A.dev_next[i][S, policy]
+        W = _streams(A.dev_U[i][S, policy], nxt)
+        return [_difference(W[A.dev_next[i][s, a]], W[s], extra=A.dev_U[i][s, a], shift=1)
+                for s in S for a in range(game.shape[i]) if A.dev_next[i][s, a] != nxt[s]] \
+            + [_difference(W[0], planned[i][0])]
 
-    ds = np.linspace(low, high, grid + 1)
-    flags = [holds(d) for d in ds]
-    entries = []
-    for k, name in enumerate(("nash", "subgame_perfect")):
-        start = low if flags[0][k] else None
-        for a, b, fa, fb in zip(ds, ds[1:], flags, flags[1:]):
-            if fa[k] == fb[k]:
-                continue
-            for _ in range(40):
-                mid = (a + b) / 2
-                a, b = (mid, b) if holds(mid)[k] == fa[k] else (a, mid)
-            if fb[k]:
-                start = b
+    # Start from the conditions on the plan itself. Then, in every interval, find each player's
+    # best policy and cut where it stops being best; once no cut is new, nothing can change
+    # inside an interval.
+    known, cuts, exact, inside = set(), [low, high], True, {}
+    todo = [(i, tuple(A.act[:, i].tolist())) for i in range(game.n)]
+    while todo:
+        for i, policy in todo:
+            known.add((i, policy))
+            r, ok = _roots(conditions(i, np.array(policy)), low, high)
+            cuts, exact = cuts + r, exact and ok
+        merged = [low]
+        for x in sorted(cuts):
+            if merged[-1] + 1e-9 < x < high - 1e-9:
+                merged.append(x)
+        cuts, todo = merged + [high], []
+        for a, b in zip(cuts, cuts[1:]):
+            if (a, b) not in inside:
+                r = A.check((a + b) / 2)
+                inside[a, b] = (bool(r["nash"].max() <= tol), bool(r["perfect"] <= tol))
+                todo += [(i, p) for i, p in enumerate(r["best"]) if (i, p) not in known]
+        todo = list(dict.fromkeys(todo))
+
+    pieces = [inside[a, b] for a, b in zip(cuts, cuts[1:])]
+    segments, isolated = [], []
+    for k, x in enumerate(cuts):
+        r = A.check(x)
+        here = (bool(r["nash"].max() <= tol), bool(r["perfect"] <= tol))
+        beside = pieces[max(k - 1, 0):k + 1]
+        if any(h and not any(p[m] for p in beside) for m, h in enumerate(here)):
+            isolated.append({"at": float(x), **dict(zip(names, here))})
+        if k < len(pieces):
+            if segments and tuple(segments[-1][m] for m in names) == pieces[k]:
+                segments[-1]["to"] = float(cuts[k + 1])
             else:
-                entries.append({"what": name, "from": start, "to": a})
-                start = None
-        if start is not None:
-            entries.append({"what": name, "from": start, "to": high})
-    thresholds, segments = _segments(entries, low, high)
+                segments.append({"from": float(x), "to": float(cuts[k + 1]), **dict(zip(names, pieces[k]))})
     return {"target": list(game.profile_label(target)), "punishment": list(game.profile_label(punishment)),
-            "low": float(low), "high": float(high), "thresholds": thresholds,
-            "segments": [{"from": a, "to": b, **{k: any(e["what"] == k for e in inside)
-                                                for k in ("nash", "subgame_perfect")}}
-                         for a, b, inside in segments]}
+            "low": float(low), "high": float(high), "thresholds": [s["from"] for s in segments[1:]],
+            "segments": segments, "isolated": isolated, "exact": exact}
 
 
 # ------------------------------------------------------ learning who you face
@@ -404,10 +495,16 @@ def learn_strategy(game: Game, player: str | int, history: Sequence[Sequence], t
     Bayes' rule over ``candidates`` (names from ``STRATEGIES``; ``prior`` defaults to equal).
     ``noise`` is the chance that a move is a slip, evenly spread over the other actions;
     with 0 a single surprise rules a strategy out. Returns ``beliefs`` now, the ``trace`` of
-    beliefs after each round, and the forecast ``next_move``."""
+    beliefs after each round, the forecast ``next_move``, and ``fit``.
+
+    Beliefs only compare the candidates with each other: they add up to 1 even if the player
+    does something else entirely, such as moving at random. ``fit`` says whether to trust them.
+    It takes the candidate with the fewest ``misses`` (moves it did not predict) and gives
+    ``p_value``, the chance of at least that many slips if the player really used it. Below
+    5%, ``none_fit`` is True: ignore the beliefs. A few rounds can rarely rule everybody out."""
     i, names, rounds, L, *_ = _likelihoods(game, player, history, target, candidates, punishment, noise)
     p = _prior(prior, names)
-    trace = []
+    trace, possible = [], p > 0
     for t, profile in enumerate(rounds):
         p = p * L[t][:, profile[i]]
         if p.sum() <= 0:
@@ -415,7 +512,19 @@ def learn_strategy(game: Game, player: str | int, history: Sequence[Sequence], t
         p = p / p.sum()
         trace.append(dict(zip(names, p.tolist())))
     return {"player": game.players[i], "beliefs": dict(zip(names, p.tolist())), "trace": trace,
-            "next_move": dict(zip(game.strategies[i], (p @ L[-1]).tolist()))}
+            "next_move": dict(zip(game.strategies[i], (p @ L[-1]).tolist())),
+            "fit": _fit(names, rounds, L, i, np.where(possible, p, -1.0), noise)}
+
+
+def _fit(names, rounds, L, i, beliefs, noise) -> dict:
+    T = len(rounds)
+    hit = 1 - noise if L[0].shape[1] > 1 else 1.0                # how _likelihoods marks the prediction
+    misses = np.array([sum(L[t][c, r[i]] != hit for t, r in enumerate(rounds)) for c in range(len(names))])
+    c = min(np.flatnonzero(beliefs >= 0), key=lambda c: (misses[c], -beliefs[c]))
+    k = int(misses[c])
+    chance = float(bdtrc(k - 1, T, noise)) if k else 1.0         # P(at least k slips in T rounds)
+    return {"strategy": names[c], "misses": k, "rounds": T, "expected_misses": float(noise * T),
+            "p_value": chance, "none_fit": bool(chance < 0.05)}
 
 
 def strategy_network(game: Game, player: str | int, history: Sequence[Sequence], target: Sequence,

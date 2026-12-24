@@ -89,7 +89,8 @@ def best_reply(game: Game, player: str | int, history: Sequence[Sequence], targe
       * ``is_test``: the best move pays only because you will see the reaction to it;
       * ``plan``: how play unfolds against each candidate if you follow the best plan
         (``start`` once, then ``cycle`` forever), and what that is worth;
-      * ``beliefs``, as in ``learn_strategy``.
+      * ``beliefs`` and ``fit``, as in ``learn_strategy``. If ``fit["none_fit"]`` is True, no
+        candidate explains the history, and the advice above rests on a wrong picture.
 
     Assumes the other player makes no slips from now on. With equally good moves, the
     first one is reported."""
@@ -97,7 +98,8 @@ def best_reply(game: Game, player: str | int, history: Sequence[Sequence], targe
         raise ValueError("best_reply is for 2-player games")
     if isinstance(delta, bool) or not isinstance(delta, (int, float)) or not 0 <= delta < 1:
         raise ValueError(f"delta must be in [0, 1), got {delta!r}")
-    beliefs = learn_strategy(game, player, history, target, candidates, prior, punishment, noise)["beliefs"]
+    learned = learn_strategy(game, player, history, target, candidates, prior, punishment, noise)
+    beliefs = learned["beliefs"]
     them, names, _, _, machines, now = _likelihoods(game, player, history, target, candidates, punishment, noise)
     me = 1 - them
     U = np.moveaxis(game.U[..., me], me, 0)                      # [my action, their action]
@@ -131,4 +133,5 @@ def best_reply(game: Game, player: str | int, history: Sequence[Sequence], targe
             "moves": {game.label(me, x): {"this_round": float(best.immediate[x]), "value": float(best.Q[0, x])}
                       for x in range(game.shape[me])},
             "value": best.value, "without_watching": blind.value, "if_known": float(w @ known / w.sum()),
-            "is_test": bool(blind.Q[0, a] < blind.value - tol), "plan": plan, "beliefs": beliefs}
+            "is_test": bool(blind.Q[0, a] < blind.value - tol), "plan": plan, "beliefs": beliefs,
+            "fit": learned["fit"]}

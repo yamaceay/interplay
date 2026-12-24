@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- `learn_strategy` and `best_reply` return `fit`: how many moves the closest candidate failed to predict, and whether slips can explain that. `none_fit` means no candidate matches, so the beliefs should be ignored. Before, somebody playing at random was confidently given one of the strategies.
+- `patience_sweep` is exact: thresholds are roots of polynomials instead of grid search, so narrow windows are found. `isolated` lists single values of delta at which more holds than on either side.
+- `unknown_traits` keeps `[low, high]` payoffs. `bayes_nash` says whether each pure equilibrium is `robust` to all of them, and `belief_sweep` gives the range of probabilities in which it is.
+
+### Changed
+
+- The command line, the MCP server and the website remove solver noise: 2, not 2.000000028. Python results are unchanged.
+- `patience_sweep` has no `grid` argument any more.
+- Documented: `alpha` in `pareto_tradeoff` is relative to the chosen set, so it is not comparable across sets.
+
 ## 0.3.0 (2026-12-24)
 
 The first tagged release, and the first on PyPI: `pip install interplay`.

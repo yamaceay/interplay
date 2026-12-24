@@ -185,11 +185,11 @@ def test_fictitious_play_zero_sum():
 
 # --------------------------------------------------------------- end to end
 def test_analyze_runs_and_serialises():
-    from interplay.__main__ import _default
+    from interplay.output import plain
     for name, f in lib.ALL.items():
         g = f()
         rep = ip.analyze(g)
-        json.dumps(rep, default=_default)
+        json.dumps(plain(rep))
         assert ip.to_markdown(rep)
 
 
@@ -208,5 +208,5 @@ def test_version_is_the_one_in_the_changelog(capsys):
         main(["--version"])
     assert stop.value.code == 0 and capsys.readouterr().out.strip() == f"interplay {ip.__version__}"
     with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
-        latest = next(line for line in f if line.startswith("## "))
+        latest = next(line for line in f if line.startswith("## ") and "Unreleased" not in line)
     assert latest.split()[1] == ip.__version__
