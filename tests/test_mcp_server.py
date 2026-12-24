@@ -25,7 +25,8 @@ pytestmark = pytest.mark.anyio
 TOOLS = {"analyze_game", "check_strategy", "eliminate_dominated", "elimination_orders",
          "find_equilibria", "correlated_equilibrium", "pareto_tradeoff", "pareto_frontier",
          "bargaining_solution", "apply_traits", "trait_sweep",
-         "unknown_traits", "belief_sweep", "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
+         "unknown_traits", "belief_sweep", "repeated_game", "repeated_strategies",
+         "learn_strategy", "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
 GAME_TOOLS = sorted(TOOLS - {"list_library_games"})
 KINDS = [{"name": "kind", "theta": 0.8}, {"name": "selfish", "theta": 0}]
 CAFE = json.load(open(os.path.join(ROOT, "examples", "price_war_spec.json")))
@@ -103,6 +104,12 @@ async def test_every_tool_on_every_library_game(client, tool, name):
         if np.prod(np.array(lib.ALL[name]().shape, float) ** 2) > MAX_PLAN_PROFILES:
             assert "too many pure plans" in await err(client, tool, args | ({"type": "kind"} if tool == "belief_sweep" else {}))
             return
+    if tool == "repeated_strategies":
+        zeros = [0] * lib.ALL[name]().n
+        args |= {"target": zeros, "punishment": zeros}
+    if tool == "learn_strategy":
+        zeros = [0] * lib.ALL[name]().n
+        args |= {"player": 0, "target": zeros, "punishment": zeros, "history": [zeros, zeros]}
     if tool == "belief_sweep":
         args |= {"type": "kind"} | ({"vary": [0]} if name == "three_player_public_goods" else {})
     await ok(client, tool, args)
@@ -213,6 +220,22 @@ async def test_unknown_traits_via_mcp(client):
     assert len(joint["pure"]) == 2
 
 
+async def test_repeated_via_mcp(client):
+    coop = ["Cooperate", "Cooperate"]
+    out = await ok(client, "repeated_game", {"game": "prisoners_dilemma", "profile": coop, "payoffs": [3, 3]})
+    assert out["profiles"][0]["sufficient"] == pytest.approx(0.5) and out["folk_theorem"]["sustainable"]
+    out = await ok(client, "repeated_game", {"game": "prisoners_dilemma", "top": 1})
+    assert out["n_profiles"] == 4 and len(out["profiles"]) == 1
+    args = {"game": "prisoners_dilemma", "target": coop, "strategies": "tit_for_tat"}
+    assert (await ok(client, "repeated_strategies", args))["thresholds"] == pytest.approx([2 / 3])
+    at = await ok(client, "repeated_strategies", args | {"delta": 0.8})
+    assert at["nash"] and not at["subgame_perfect"] and "weak_point" in at
+    out = await ok(client, "learn_strategy", {"game": "prisoners_dilemma", "player": "Col", "target": coop,
+                                              "history": [["Defect", "Cooperate"], ["Cooperate", "Defect"]],
+                                              "candidates": ["tit_for_tat", "always_target"], "noise": 0.1})
+    assert out["beliefs"]["tit_for_tat"] == pytest.approx(0.9)
+
+
 async def test_cafe_sensitivity(client):
     out = await ok(client, "payoff_sensitivity", {"game": CAFE})
     assert out["has_intervals"] and len(out["questions"]) == 1 and "below 3" in out["questions"][0]
@@ -303,6 +326,14 @@ def _spec(**kw):
     ("unknown_traits", {"game": "chicken", "types": [{"name": "x", "theta": 0, "prob": 0.4}]}, "sum to 0.4"),
     ("unknown_traits", {"game": "chicken", "types": KINDS, "prior": [[1, 2], [3]]}, "prior"),
     ("belief_sweep", {"game": "chicken", "types": KINDS, "type": "rude"}, "no player has type"),
+    ("repeated_game", {"game": _spec(scale="ordinal")}, "ordinal"),
+    ("repeated_game", {"game": "chicken", "profile": ["Swerve"]}, "one strategy per player"),
+    ("repeated_game", {"game": "chicken", "payoffs": [1]}, "2 finite numbers"),
+    ("repeated_strategies", {"game": "chicken", "target": [0, 0]}, "punishment"),
+    ("learn_strategy", {"game": "prisoners_dilemma", "player": 0, "target": [0, 0], "history": [[1, 0]],
+                        "candidates": ["always_target"], "noise": 0}, "no candidate explains"),
+    ("repeated_strategies", {"game": "prisoners_dilemma", "target": [0, 0], "delta": 1}, "less than 1"),
+    ("repeated_strategies", {"game": "prisoners_dilemma", "target": [0, 0], "strategies": "nice"}, "validation error"),
     ("belief_sweep", {"game": "three_player_public_goods", "types": KINDS, "type": "kind"}, "one player"),
     ("trait_sweep", {"game": "chicken", "vary": [0], "toward": [0]}, "nothing to vary"),
     ("bargaining_solution", {"game": "chicken", "rule": "coin_flip"}, "validation error"),

@@ -4,6 +4,7 @@
         interplay bargain GAME.json [--rule nash|kalai_smorodinsky|egalitarian] [--over CE|CCE|hull]
         interplay traits GAME.json --theta 0.5 [--rules JSON] [--sweep LOW HIGH [--vary 0]]
         interplay beliefs GAME.json --types JSON [--sweep TYPE [--vary 0]]
+        interplay repeat GAME.json [--target S1 S2 [--strategies tit_for_tat [--delta 0.9]]]
         interplay demo NAME | list
         interplay random 3 3 [--seed 1]
 GAME.json may be a GameSpec, a compact {"payoffs": ...} object, or a bare payoff tensor.
@@ -20,6 +21,7 @@ from .bargaining import RULES, SETS, bargaining_solution
 from .bayesian import bayes_nash, belief_sweep, unknown_traits
 from .dominance import elimination_graph, iterated_elimination
 from .game import Game
+from .repeated import STRATEGIES, critical_discount, patience_sweep, repeated_strategies
 from .spec import SpecError, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
 from .traits import trait_equilibria, trait_sweep
@@ -95,6 +97,13 @@ def main(argv=None):
                         '{"name": "selfish", "theta": 0, "prob": 0.7}]\', or one such list per player')
     u.add_argument("--sweep", metavar="TYPE", help="move this type's probability from 0 to 1 and report the thresholds")
     u.add_argument("--vary", type=int, nargs="+", metavar="PLAYER", help="with --sweep: only these players' probability")
+    q = sub.add_parser("repeat", help="the game repeated forever: how patient must players be?")
+    q.add_argument("path")
+    q.add_argument("--target", nargs="+", metavar="S", help="profile to sustain, one strategy name per player")
+    q.add_argument("--strategies", nargs="+", choices=STRATEGIES, help="test these instead (one, or one per player)")
+    q.add_argument("--delta", type=float, help="with --strategies: test one patience level instead of sweeping")
+    q.add_argument("--punishment", nargs="+", metavar="S", help="default: the only pure Nash equilibrium")
+    q.add_argument("--punish-rounds", type=int, help="grim_trigger: forgive after this many rounds")
     d = sub.add_parser("demo", help="analyze a library game ('list' to list them)")
     d.add_argument("name"); d.add_argument("--json", action="store_true")
     r = sub.add_parser("random", help="analyze a random game"); r.add_argument("shape", type=int, nargs="+")
@@ -147,6 +156,24 @@ def main(argv=None):
         try:
             bg = unknown_traits(game, args.types)
             out = belief_sweep(bg, args.sweep, args.vary) if args.sweep else bayes_nash(bg)
+        except ValueError as exc:
+            p.error(str(exc))
+        json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)
+        print()
+        return
+    if args.cmd == "repeat":
+        try:
+            if args.strategies is None:
+                if args.delta is not None or args.punishment or args.punish_rounds is not None:
+                    raise ValueError("--delta, --punishment and --punish-rounds need --strategies")
+                out = critical_discount(game, args.target)
+            elif args.target is None:
+                raise ValueError("--strategies needs --target")
+            else:
+                names = args.strategies[0] if len(args.strategies) == 1 else args.strategies
+                out = (patience_sweep(game, names, args.target, args.punishment, args.punish_rounds)
+                       if args.delta is None else
+                       repeated_strategies(game, names, args.target, args.delta, args.punishment, args.punish_rounds))
         except ValueError as exc:
             p.error(str(exc))
         json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)

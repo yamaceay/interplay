@@ -31,6 +31,7 @@ from . import library
 from .analyze import analyze, to_markdown
 from .bargaining import bargaining_solution
 from .bayesian import bayes_nash, belief_sweep, unknown_traits
+from .repeated import STRATEGIES, critical_discount, folk_theorem, learn_strategy, patience_sweep, repeated_strategies
 from .sensitivity import elicitation_targets, questions, robust_vs_nominal
 from .spec import SpecError, game_to_spec, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
@@ -101,7 +102,7 @@ mcp = MCPServer(
     instructions=(
         "Solvers for finite normal-form games: dominance with certificates, iterated "
         "elimination (all orders), Nash / correlated equilibria, Pareto trade-offs, bargaining, "
-        "cooperative/spiteful traits (known or private), payoff-uncertainty sensitivity and learning dynamics. Pass games as GameSpec "
+        "cooperative/spiteful traits (known or private), repeated games, payoff-uncertainty sensitivity and learning dynamics. Pass games as GameSpec "
         "objects; payoffs may be [low, high] intervals. Results carry certificates "
         "(dominating mixtures, belief witnesses, equilibrium gaps) that can be checked."
     ),
@@ -453,6 +454,79 @@ def belief_sweep_tool(
     independent. Mixed equilibria are not tracked: use unknown_traits."""
     try:
         return _jsonable(belief_sweep(_private(game, types), type, vary, low, high))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+
+
+ProfileArg = Annotated[list[str | int], Field(description="One strategy per player, by name or index.")]
+NamedStrategy = Literal["grim_trigger", "tit_for_tat", "win_stay_lose_shift", "always_target", "always_punishment"]
+
+
+@mcp.tool(annotations=READ_ONLY)
+def repeated_game(
+    game: GameArg, profile: ProfileArg | None = None,
+    payoffs: Annotated[list[float] | None, Field(description="Optional: average payoffs per player to test "
+                                                 "against the folk theorem")] = None,
+    top: Annotated[int, Field(ge=1, le=100)] = 20,
+) -> dict[str, Any]:
+    """If the game is repeated forever, how patient must players be to keep playing a
+    profile? `sufficient` is the discount factor from which the threat of reverting to a
+    stage Nash equilibrium works; below `necessary` nothing works (null = never).
+    Without `profile`, ranks all pure profiles, easiest first. With `payoffs`, also
+    says whether very patient players can sustain those averages."""
+    g, ordinal = _game(game)
+    _no_ordinal(ordinal, "discounting")
+    try:
+        rows = critical_discount(g, profile)
+        out: dict[str, Any] = {"profiles": rows[:top], "n_profiles": len(rows)}
+        if payoffs is not None:
+            out["folk_theorem"] = folk_theorem(g, payoffs)
+        return _jsonable(out)
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+
+
+@mcp.tool(name="repeated_strategies", annotations=READ_ONLY)
+def repeated_strategies_tool(
+    game: GameArg, target: ProfileArg,
+    strategies: Annotated[NamedStrategy | list[NamedStrategy], Field(description="One for everybody, or one per player.")] = "grim_trigger",
+    punishment: Annotated[list[str | int] | None, Field(description="Profile played as punishment; default: the "
+                                                        "game's only pure Nash equilibrium")] = None,
+    punish_rounds: Annotated[int | None, Field(ge=1, le=50, description="grim_trigger only: forgive after this "
+                                               "many rounds; default never")] = None,
+    delta: Annotated[float | None, Field(ge=0, lt=1, description="Patience (discount factor); omit to sweep it")] = None,
+) -> dict[str, Any]:
+    """Do tit-for-tat, grim trigger or similar strategies, aiming at `target`, form an
+    equilibrium of the repeated game? Without `delta`: the patience thresholds. With
+    it: path of play, average payoffs, `nash` (no gain from deviating),
+    `subgame_perfect` (threats are credible too) and, if not credible, where."""
+    g, ordinal = _game(game)
+    _no_ordinal(ordinal, "discounting")
+    try:
+        if delta is None:
+            return _jsonable(patience_sweep(g, strategies, target, punishment, punish_rounds))
+        return _jsonable(repeated_strategies(g, strategies, target, delta, punishment, punish_rounds))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+
+
+@mcp.tool(name="learn_strategy", annotations=READ_ONLY)
+def learn_strategy_tool(
+    game: GameArg, player: PlayerArg, target: ProfileArg,
+    history: Annotated[list[list[str | int]], Field(max_length=1000, description="Profiles played so far, oldest first")],
+    candidates: Annotated[list[NamedStrategy] | None, Field(description="Strategies to consider; default all")] = None,
+    prior: Annotated[list[float] | None, Field(description="Starting belief per candidate; default equal")] = None,
+    punishment: Annotated[list[str | int] | None, Field(description="Profile played as punishment; default: the "
+                                                        "game's only pure Nash equilibrium")] = None,
+    noise: Annotated[float, Field(ge=0, lt=1, description="Chance that a move is a slip")] = 0.05,
+) -> dict[str, Any]:
+    """Judging by past moves, is this player using tit-for-tat, grim trigger, or
+    something else? Bayesian beliefs over the candidate strategies after every round,
+    and a forecast of the player's next move."""
+    g, _ = _game(game)
+    try:
+        return _jsonable(learn_strategy(g, _player(g, player), history, target,
+                                        STRATEGIES if candidates is None else candidates, prior, punishment, noise))
     except ValueError as e:
         raise ToolError(str(e)) from None
 
