@@ -12,6 +12,7 @@ margin, the belief that makes a strategy a best response, the equilibrium gap.
 | **Equilibria** | pure Nash (n players), all mixed Nash of 2-player games by support enumeration, correlated / coarse correlated equilibria by LP, Stackelberg commitment, maxmin |
 | **Pareto trade-offs** | `pareto_tradeoff(game, alpha)`: the outcome that favours player a (α→1) or player b (α→0) and stays on the Pareto frontier, over CE, CCE, Nash or pure profiles; plus the exact frontier |
 | **Bargaining** | `bargaining_solution(game, rule, alpha)`: asymmetric Nash, Kalai–Smorodinsky or egalitarian split of the gains over a disagreement point, over CE, CCE or all lotteries (`hull`), with an optimality certificate for the Nash rule |
+| **Traits** | cooperative, selfish or spiteful players: each values own payoff + θ × others' payoffs, with θ per pair and per situation; `trait_sweep` finds the exact θ where behaviour changes |
 | **Payoff uncertainty** | payoffs as `[low, high]` intervals: which conclusions are robust, and the few payoffs worth pinning down to settle the rest |
 | **Learning dynamics** | regret matching (→ CCE), swap regret (→ CE), fictitious play, replicator, logit QRE |
 | **MCP server** | all of the above as read-only tools for any MCP client |
@@ -36,6 +37,7 @@ interplay eliminate examples/legacy_4x4.json --strict      # IESDS with mixed do
 interplay tradeoff examples/price_war_spec.json --alpha 0.8 --over CE
 interplay tradeoff examples/price_war_spec.json --frontier --over CE
 interplay bargain examples/price_war_spec.json --rule nash --alpha 0.6 --over hull
+interplay traits examples/price_war_spec.json --sweep -1 1   # at which θ does behaviour change?
 ```
 
 ## Python
@@ -51,6 +53,22 @@ ip.pareto_frontier(g, over="CE")                         # (2,7) - (5.25,5.25) -
 ip.bargaining_solution(g, "nash", alpha=0.9, over="hull")["payoffs"]  # {'P1': 6.5, 'P2': 4.0}
 print(ip.to_markdown(ip.analyze(g)))
 ```
+
+### Cooperative and competitive traits
+
+```python
+pd = ip.library.prisoners_dilemma()
+ip.trait_sweep(pd, 0, 1)["thresholds"]        # [0.25, 0.667]: defect | one of each | cooperate
+
+# generous, unless the other one defects: mutual cooperation and mutual defection are both stable
+rules = [{"player": "Row", "when": {"Col": "Defect"}, "theta": 0},
+         {"player": "Col", "when": {"Row": "Defect"}, "theta": 0}]
+ip.trait_equilibria(pd, theta=0.8, rules=rules)["pure_nash"]
+ip.analyze(ip.with_traits(pd, 0.8, rules))    # an ordinary Game: every solver works on it
+```
+
+θ > 0 is cooperative, 0 selfish, < 0 spiteful. It weighs one player's payoffs against another's,
+so payoffs must be in comparable units.
 
 ## Game formats
 
@@ -76,7 +94,7 @@ claude mcp add interplay -- "$(which interplay-mcp)"   # register with Claude Co
 
 Tools: `analyze_game`, `check_strategy`, `eliminate_dominated`, `elimination_orders`,
 `find_equilibria`, `correlated_equilibrium`, `pareto_tradeoff`, `pareto_frontier`,
-`bargaining_solution`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
+`bargaining_solution`, `apply_traits`, `trait_sweep`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
 Resources: `interplay://schema/game-spec`, `interplay://library/{name}`.
 Every tool takes `game` as a GameSpec, a compact tensor, or a library game name.
 

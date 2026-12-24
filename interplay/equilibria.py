@@ -7,6 +7,7 @@ from typing import Literal, Sequence
 import numpy as np
 
 from .deviation import TOL, gains, gains_joint, lp
+from .dominance import iterated_elimination
 from .game import Game
 
 
@@ -97,6 +98,22 @@ def support_enumeration(game: Game, equal_size_only: bool = False, max_support: 
                                for fx, fy in found):
                         found.append((x, y))
     return found
+
+
+def nash_2p(game: Game, max_support_size: int = 14) -> list[tuple[np.ndarray, np.ndarray]] | None:
+    """Support enumeration on what strict elimination leaves (which loses no Nash
+    equilibrium), lifted back to the full game. None if m1 + m2 is still too large."""
+    red = iterated_elimination(game.nominal(), "strict", "mixed").game
+    if sum(red.shape) > max_support_size:
+        return None
+    kept = [np.isin(game.survivors[i], red.survivors[i]) for i in range(2)]
+    out = []
+    for sigma in support_enumeration(red):
+        full = [np.zeros(m) for m in game.shape]
+        for i in range(2):
+            full[i][kept[i]] = sigma[i]
+        out.append(tuple(full))
+    return out
 
 
 # -------------------------------------------------- correlated / coarse correlated
