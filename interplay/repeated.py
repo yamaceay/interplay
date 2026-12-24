@@ -359,9 +359,9 @@ def patience_sweep(game: Game, strategies, target: Sequence, punishment: Sequenc
 
 # ------------------------------------------------------ learning who you face
 def _likelihoods(game, player, history, target, candidates, punishment, noise):
-    """(player index, candidate names, observed profiles, L) with L[t][c] = distribution of the
-    player's action in round t under candidate c, given what really happened before t.
-    The last row is the round after the history."""
+    """(player index, candidate names, observed profiles, L, machines, their states now), with
+    L[t][c] = distribution of the player's action in round t under candidate c, given what
+    really happened before t. The last row of L is the round after the history."""
     i = _index(game.players, player, "player")
     if isinstance(noise, bool) or not isinstance(noise, (int, float)) or not 0 <= noise < 1:
         raise ValueError(f"noise must be in [0, 1), got {noise!r}")
@@ -381,7 +381,7 @@ def _likelihoods(game, player, history, target, candidates, punishment, noise):
         if t < len(rounds):
             k = int(np.ravel_multi_index(rounds[t], game.shape))
             state = [int(M.step[q, k]) for M, q in zip(machines, state)]
-    return i, names, rounds, L
+    return i, names, rounds, L, machines, state
 
 
 def _prior(prior, names) -> np.ndarray:
@@ -405,7 +405,7 @@ def learn_strategy(game: Game, player: str | int, history: Sequence[Sequence], t
     ``noise`` is the chance that a move is a slip, evenly spread over the other actions;
     with 0 a single surprise rules a strategy out. Returns ``beliefs`` now, the ``trace`` of
     beliefs after each round, and the forecast ``next_move``."""
-    i, names, rounds, L = _likelihoods(game, player, history, target, candidates, punishment, noise)
+    i, names, rounds, L, *_ = _likelihoods(game, player, history, target, candidates, punishment, noise)
     p = _prior(prior, names)
     trace = []
     for t, profile in enumerate(rounds):
@@ -430,7 +430,7 @@ def strategy_network(game: Game, player: str | int, history: Sequence[Sequence],
 
     Each round's probabilities already use what was really played before it, so always pass
     evidence about the rounds as observed here, not hypothetical moves."""
-    i, names, rounds, L = _likelihoods(game, player, history, target, candidates, punishment, noise)
+    i, names, rounds, L, *_ = _likelihoods(game, player, history, target, candidates, punishment, noise)
     spec: dict = {"Strategy": {"states": names, "cpt": _prior(prior, names).tolist()}}
     for t in range(len(rounds)):
         spec[f"Round{t + 1}"] = {"states": list(game.strategies[i]), "parents": ["Strategy"],

@@ -32,6 +32,7 @@ from .analyze import analyze, to_markdown
 from .bargaining import bargaining_solution
 from .bayesian import bayes_nash, belief_sweep, unknown_traits
 from .repeated import STRATEGIES, critical_discount, folk_theorem, learn_strategy, patience_sweep, repeated_strategies
+from .reply import best_reply
 from .sensitivity import elicitation_targets, questions, robust_vs_nominal
 from .spec import SpecError, game_to_spec, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
@@ -527,6 +528,33 @@ def learn_strategy_tool(
     try:
         return _jsonable(learn_strategy(g, _player(g, player), history, target,
                                         STRATEGIES if candidates is None else candidates, prior, punishment, noise))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+
+
+@mcp.tool(name="best_reply", annotations=READ_ONLY)
+def best_reply_tool(
+    game: GameArg,
+    player: Annotated[str | int, Field(description="The opponent whose strategy is uncertain (name or index)")],
+    target: ProfileArg,
+    delta: Annotated[float, Field(ge=0, lt=1, description="Your patience (discount factor)")],
+    history: Annotated[list[list[str | int]], Field(max_length=1000, description="Profiles played so far, oldest first; may be empty")],
+    candidates: Annotated[list[NamedStrategy] | None, Field(description="Strategies they may be using; default all")] = None,
+    prior: Annotated[list[float] | None, Field(description="Starting belief per candidate; default equal")] = None,
+    punishment: Annotated[list[str | int] | None, Field(description="Profile played as punishment; default: the "
+                                                        "game's only pure Nash equilibrium")] = None,
+    noise: Annotated[float, Field(ge=0, lt=1, description="Chance that a past move was a slip")] = 0.05,
+) -> dict[str, Any]:
+    """What to play next in a repeated 2-player game against someone whose strategy you
+    can only guess from their past moves, and is it worth testing them? Returns the
+    best move, the value of every move, what learning from play is worth, whether the
+    best move is a test, and how the plan unfolds against each candidate. Assumes no
+    slips from now on."""
+    g, ordinal = _game(game)
+    _no_ordinal(ordinal, "discounting")
+    try:
+        return _jsonable(best_reply(g, _player(g, player), history, target, delta,
+                                    STRATEGIES if candidates is None else candidates, prior, punishment, noise))
     except ValueError as e:
         raise ToolError(str(e)) from None
 
