@@ -5,6 +5,11 @@ player depends on what the others choose. `interplay` solves finite normal-form 
 every conclusion comes with a certificate you can check: the dominating mixture and its
 margin, the belief that makes a strategy a best response, the equilibrium gap.
 
+**[Try it in your browser](https://yamaceay.github.io/interplay/)**: short
+[tutorials](https://yamaceay.github.io/interplay/tutorials.html),
+[experiments](https://yamaceay.github.io/interplay/experiments.html) and a
+[playground](https://yamaceay.github.io/interplay/playground.html) for your own game.
+
 | area | what you get |
 |---|---|
 | **Dominance** | strict / weak, by pure or **mixed** strategies, with a margin (how much payoff noise the conclusion survives) and belief witnesses for undominated strategies |
