@@ -29,6 +29,7 @@ from . import dynamics as Dyn
 from . import equilibria as E
 from . import library
 from .analyze import analyze, to_markdown
+from .bargaining import bargaining_solution
 from .sensitivity import elicitation_targets, questions, robust_vs_nominal
 from .spec import SpecError, game_to_spec, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
@@ -56,7 +57,7 @@ mcp = MCPServer(
     name="interplay",
     instructions=(
         "Solvers for finite normal-form games: dominance with certificates, iterated "
-        "elimination (all orders), Nash / correlated equilibria, Pareto trade-offs, "
+        "elimination (all orders), Nash / correlated equilibria, Pareto trade-offs, bargaining, "
         "payoff-uncertainty sensitivity and learning dynamics. Pass games as GameSpec "
         "objects; payoffs may be [low, high] intervals. Results carry certificates "
         "(dominating mixtures, belief witnesses, equilibrium gaps) that can be checked."
@@ -299,6 +300,32 @@ def pareto_frontier_tool(game: GameArg, player_a: PlayerArg = 0, player_b: Playe
     except ValueError as e:
         raise ToolError(str(e)) from None
     return _jsonable({"over": over, "players": [g.players[a], g.players[b]], "points": pts})
+
+
+@mcp.tool(name="bargaining_solution", annotations=READ_ONLY)
+def bargaining_solution_tool(
+    game: GameArg,
+    rule: Literal["nash", "kalai_smorodinsky", "egalitarian"] = "nash",
+    alpha: Annotated[float, Field(ge=0, le=1, description="Bargaining power of player_a against player_b; 0.5 = symmetric")] = 0.5,
+    player_a: PlayerArg = 0,
+    player_b: PlayerArg = 1,
+    over: Literal["CE", "CCE", "hull"] = "CE",
+    weights: Annotated[list[float] | None, Field(description="Optional: one non-negative weight per player; overrides alpha/player_a/player_b. Use it for games with more than 2 players")] = None,
+    disagreement: Annotated[list[float] | None, Field(description="Optional: each player's payoff if no agreement is reached; default is their maxmin value")] = None,
+) -> dict[str, Any]:
+    """Split the gains over a disagreement point by a bargaining rule: asymmetric
+    Nash, Kalai-Smorodinsky (gains proportional to each player's best possible gain)
+    or egalitarian (equal gains). `over` is the allowed set: correlated equilibria
+    (CE), coarse correlated (CCE), or every lottery over pure profiles (hull, i.e.
+    binding agreements). The result is Pareto-optimal within the set; for the Nash
+    rule, optimality_gap = 0 certifies the maximum."""
+    g, ordinal = _game(game)
+    _no_ordinal(ordinal, "bargaining")
+    a, b = _player(g, player_a), _player(g, player_b)
+    try:
+        return _jsonable(bargaining_solution(g, rule, alpha, (a, b), over, weights, disagreement))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
 
 
 @mcp.tool(annotations=READ_ONLY)

@@ -11,6 +11,7 @@ margin, the belief that makes a strategy a best response, the equilibrium gap.
 | **Iterated elimination** | strict elimination (order-independent), iterated admissibility, and the graph of **every** weak-elimination order with all of its distinct end states |
 | **Equilibria** | pure Nash (n players), all mixed Nash of 2-player games by support enumeration, correlated / coarse correlated equilibria by LP, Stackelberg commitment, maxmin |
 | **Pareto trade-offs** | `pareto_tradeoff(game, alpha)`: the outcome that favours player a (α→1) or player b (α→0) and stays on the Pareto frontier, over CE, CCE, Nash or pure profiles; plus the exact frontier |
+| **Bargaining** | `bargaining_solution(game, rule, alpha)`: asymmetric Nash, Kalai–Smorodinsky or egalitarian split of the gains over a disagreement point, over CE, CCE or all lotteries (`hull`), with an optimality certificate for the Nash rule |
 | **Payoff uncertainty** | payoffs as `[low, high]` intervals: which conclusions are robust, and the few payoffs worth pinning down to settle the rest |
 | **Learning dynamics** | regret matching (→ CCE), swap regret (→ CE), fictitious play, replicator, logit QRE |
 | **MCP server** | all of the above as read-only tools for any MCP client |
@@ -34,6 +35,7 @@ interplay eliminate examples/legacy_4x4.json               # every weak-eliminat
 interplay eliminate examples/legacy_4x4.json --strict      # IESDS with mixed dominators
 interplay tradeoff examples/price_war_spec.json --alpha 0.8 --over CE
 interplay tradeoff examples/price_war_spec.json --frontier --over CE
+interplay bargain examples/price_war_spec.json --rule nash --alpha 0.6 --over hull
 ```
 
 ## Python
@@ -46,6 +48,7 @@ ip.iterated_elimination(g, "strict", "mixed").survivors
 ip.correlated_equilibrium(g, "CE", "welfare")            # 10.5 total, beats every Nash equilibrium
 ip.pareto_tradeoff(g, alpha=0.75, over="CE")["payoffs"]  # {'P1': 5.97, 'P2': 3.91}, Pareto-optimal
 ip.pareto_frontier(g, over="CE")                         # (2,7) - (5.25,5.25) - (7,2)
+ip.bargaining_solution(g, "nash", alpha=0.9, over="hull")["payoffs"]  # {'P1': 6.5, 'P2': 4.0}
 print(ip.to_markdown(ip.analyze(g)))
 ```
 
@@ -73,7 +76,7 @@ claude mcp add interplay -- "$(which interplay-mcp)"   # register with Claude Co
 
 Tools: `analyze_game`, `check_strategy`, `eliminate_dominated`, `elimination_orders`,
 `find_equilibria`, `correlated_equilibrium`, `pareto_tradeoff`, `pareto_frontier`,
-`payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
+`bargaining_solution`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
 Resources: `interplay://schema/game-spec`, `interplay://library/{name}`.
 Every tool takes `game` as a GameSpec, a compact tensor, or a library game name.
 

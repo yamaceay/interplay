@@ -13,6 +13,7 @@ from .equilibria import (pure_nash, support_enumeration, correlated_equilibrium,
 from .dynamics import regret_matching, fictitious_play, replicator, logit_qre, qre_path
 from .sensitivity import elicitation_targets, questions, robust_vs_nominal
 from .tradeoff import pareto_tradeoff, pareto_frontier
+from .bargaining import bargaining_solution
 from .spec import load_game, spec_to_game, game_to_spec, SpecError
 from .analyze import analyze, to_markdown
 from . import library
