@@ -9,6 +9,8 @@ from interplay import library as lib
 from interplay.__main__ import main
 from interplay.game import Game
 
+# random guilt can be 1 or more, which is allowed but gives a warning
+LOUD = pytest.mark.filterwarnings("ignore:guilt of 1 or more:UserWarning")
 PD = lib.prisoners_dilemma()                    # payoffs 5, 3, 1, 0
 C, D = "Cooperate", "Defect"
 
@@ -23,6 +25,7 @@ def random_traits(rng, n):
     return rng.uniform(-1, 1, (n, n)), rng.uniform(-0.5, 2, n), rng.uniform(-0.5, 1.5, n)
 
 
+@LOUD
 @pytest.mark.parametrize("shape, seed", [((2, 3), 0), ((3, 3), 1), ((2, 2, 2), 2), ((2, 2, 3, 2), 3)])
 def test_formula(shape, seed):
     rng = np.random.default_rng(seed)
@@ -38,6 +41,7 @@ def test_nothing_changes_without_envy_and_guilt():
     assert ip.trait_sweep(PD)["low"] == -1 and ip.trait_sweep(PD, what="envy")["low"] == 0
 
 
+@LOUD
 @pytest.mark.parametrize("seed", range(12))
 def test_interval_bounds_are_exact(seed):
     rng = np.random.default_rng(seed)
@@ -81,6 +85,7 @@ def test_public_goods_average_over_the_others():
     assert out["thresholds"] == pytest.approx([0.4])
 
 
+@LOUD
 @pytest.mark.parametrize("what", ["envy", "guilt"])
 @pytest.mark.parametrize("shape, seed", [((2, 2), 0), ((3, 3), 1), ((3, 4), 2), ((2, 2, 2), 3), ((2, 3, 2), 4)])
 def test_sweep_matches_brute_force(what, shape, seed):

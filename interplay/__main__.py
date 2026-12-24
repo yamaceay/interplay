@@ -6,7 +6,7 @@
         interplay beliefs GAME.json --types JSON [--sweep TYPE [--vary 0]]
         interplay repeat GAME.json [--target S1 S2 [--strategies tit_for_tat [--delta 0.9]]]
         interplay reply GAME.json --against 1 --target S1 S2 --delta 0.9 [--history JSON]
-        interplay tree TREE.json|NAME|list [--envy 0.5] [--sweep LOW HIGH --what envy] [--table]
+        interplay tree TREE.json|NAME|list [--envy 0.5] [--sweep LOW HIGH --what envy] [--zero-sum] [--table]
         interplay demo NAME | list
         interplay random 3 3 [--seed 1]
 GAME.json may be a GameSpec, a compact {"payoffs": ...} object, or a bare payoff tensor.
@@ -27,6 +27,7 @@ from .game import Game
 from .output import plain
 from .repeated import STRATEGIES, critical_discount, patience_sweep, repeated_strategies
 from .reply import best_reply
+from .sequence import solve_zero_sum
 from .spec import SpecError, game_to_spec, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
 from .traits import trait_equilibria, trait_sweep
@@ -125,6 +126,8 @@ def main(argv=None):
     x.add_argument("--sweep", type=float, nargs=2, metavar=("LOW", "HIGH"), help="move a trait and report the thresholds")
     x.add_argument("--what", choices=["theta", "envy", "guilt"], default="theta", help="with --sweep: which trait moves")
     x.add_argument("--vary", type=int, nargs="+", metavar="PLAYER", help="with --sweep: only these players' trait")
+    x.add_argument("--zero-sum", action="store_true", help="optimal play when one player wins what the other loses; "
+                   "handles much bigger trees, e.g. leduc")
     x.add_argument("--table", action="store_true", help="print the payoff table instead, as a file for the other commands")
     d = sub.add_parser("demo", help="analyze a library game ('list' to list them)")
     d.add_argument("name"); d.add_argument("--json", action="store_true")
@@ -147,6 +150,7 @@ def main(argv=None):
                     tree = load_tree(json.load(f))
             traits = {k: v[0] if len(v) == 1 else v for k, v in (("theta", args.theta), ("envy", args.envy), ("guilt", args.guilt))}
             out = (tree_sweep(tree, args.what, *args.sweep, **traits, vary=args.vary) if args.sweep
+                   else solve_zero_sum(tree.with_traits(**traits)) if args.zero_sum
                    else game_to_spec(tree.with_traits(**traits).to_game()) if args.table
                    else _report(tree.with_traits(**traits)))
         except (OSError, ValueError) as exc:

@@ -155,7 +155,62 @@ def poker_tree() -> GameTree:
     return _tree(["Ann", "Bob"], {"chance": {"High card": {"prob": 0.5, "then": hand(1)}, "Low card": {"prob": 0.5, "then": hand(-1)}}})
 
 
-TREES = {f.__name__.removesuffix("_tree"): f for f in [ultimatum_tree, entry_tree, centipede_tree, poker_tree]}
+def kuhn_tree() -> GameTree:
+    """Kuhn poker: three cards, one bet, and the second player has the edge (1/18 per hand)."""
+    cards = "JQK"
+
+    def play(a, b, past=""):
+        won = 1 if a > b else -1
+        if past in ("check check", "bet call", "check bet call"):
+            stake = 1 if past == "check check" else 2
+            return _split(won * stake, -won * stake)
+        if past.endswith("fold"):
+            return _split(1, -1) if past == "bet fold" else _split(-1, 1)
+        ann = past in ("", "check bet")
+        return {"player": "Ann" if ann else "Bob", "info": cards[a if ann else b] + (f" after {past}" if past else " to start"),
+                "actions": {m: play(a, b, f"{past} {m}".strip()) for m in (("fold", "call") if "bet" in past else ("check", "bet"))}}
+    return _tree(["Ann", "Bob"], {"chance": {f"{cards[a]}{cards[b]}": {"prob": 1 / 6, "then": play(a, b)}
+                                             for a in range(3) for b in range(3) if a != b}})
+
+
+def leduc_tree() -> GameTree:
+    """Leduc poker: six cards, two rounds of betting and a shared card. Needs ``solve_zero_sum``."""
+    cards = "JQK"
+
+    def play(a, b, board, paid, past, bets, story):
+        """``past``: moves this round. ``bets``: bets and raises this round, at most two."""
+        ann = len(past) % 2 == 0
+        size = 2 if board is None else 4
+        moves = {}
+        for m in (("fold", "call") if bets else ("check",)) + (("raise" if bets else "bet",) if bets < 2 else ()):
+            now, told = list(paid), f"{story} {m}"
+            if m == "fold":
+                moves[m] = _split(-paid[0], paid[0]) if ann else _split(paid[1], -paid[1])
+                continue
+            if m == "call":
+                now[not ann] = paid[ann]
+            elif m != "check":
+                now[not ann] = paid[ann] + size
+            if m == "call" or (m == "check" and past):
+                moves[m] = deal(a, b, now, told) if board is None else show(a, b, board, now[0])
+            else:
+                moves[m] = play(a, b, board, now, (*past, m), bets + (m != "check"), told)
+        return {"player": "Ann" if ann else "Bob", "info": f"{cards[a if ann else b]}:{story or ' to start'}", "actions": moves}
+
+    def deal(a, b, paid, story):
+        left = [2 - (a == c) - (b == c) for c in range(3)]
+        return {"chance": {cards[c]: {"prob": n / 4, "then": play(a, b, c, paid, (), 0, f"{story}, {cards[c]} shown,")}
+                           for c, n in enumerate(left) if n}}
+
+    def show(a, b, board, stake):
+        won = 0 if a == b else 1 if a == board or (b != board and a > b) else -1
+        return _split(won * stake, -won * stake)
+    return _tree(["Ann", "Bob"], {"chance": {f"{cards[a]}{cards[b]}": {"prob": (1 if a == b else 2) / 15, "then": play(a, b, None, [1, 1], (), 0, "")}
+                                             for a in range(3) for b in range(3)}})
+
+
+TREES = {f.__name__.removesuffix("_tree"): f
+         for f in [ultimatum_tree, entry_tree, centipede_tree, poker_tree, kuhn_tree, leduc_tree]}
 
 ALL = {f.__name__: f for f in [prisoners_dilemma, mixed_dominance_example, weak_order_dependence,
                                battle_of_sexes, chicken, matching_pennies, rock_paper_scissors,

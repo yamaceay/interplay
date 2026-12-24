@@ -81,7 +81,7 @@ def test_trees():
     at = call("tree_at", "ultimatum", "envy", 0)
     assert at["ends"][0]["path"] == ["Greedy", "Accept"] and "Refuse" in [d["says"] for d in at["doubts"]]
     assert call("tree_at", "ultimatum", "envy", 0.5)["ends"][0]["path"] == ["Fair", "Accept"]
-    for name in ip.library.TREES:
+    for name in ("ultimatum", "entry", "centipede", "poker"):             # the ones the page offers
         at = call("tree_at", name, "guilt", 0.3)
         assert sum(x["reach"] for x in at["nodes"]) == pytest.approx(1)
         for k, x in enumerate(at["nodes"]):

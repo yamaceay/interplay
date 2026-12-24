@@ -26,9 +26,9 @@ TOOLS = {"analyze_game", "check_strategy", "eliminate_dominated", "elimination_o
          "find_equilibria", "correlated_equilibrium", "pareto_tradeoff", "pareto_frontier",
          "bargaining_solution", "apply_traits", "trait_sweep",
          "unknown_traits", "belief_sweep", "repeated_game", "repeated_strategies",
-         "learn_strategy", "best_reply", "solve_tree", "tree_sweep",
+         "learn_strategy", "best_reply", "solve_tree", "solve_zero_sum_tree", "tree_sweep",
          "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
-GAME_TOOLS = sorted(TOOLS - {"list_library_games", "solve_tree", "tree_sweep"})
+GAME_TOOLS = sorted(TOOLS - {"list_library_games", "solve_tree", "solve_zero_sum_tree", "tree_sweep"})
 KINDS = [{"name": "kind", "theta": 0.8}, {"name": "selfish", "theta": 0}]
 CAFE = json.load(open(os.path.join(ROOT, "examples", "price_war_spec.json")))
 

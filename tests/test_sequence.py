@@ -1,0 +1,130 @@
+"""The sequence form against published values, the payoff table and all pure plans of a brute-force solver."""
+import itertools
+import json
+
+import numpy as np
+import pytest
+
+import interplay as ip
+from interplay import library as lib
+from test_tree import flat, small, value
+
+
+def zero_sum(x, total=0.0):
+    if "payoffs" in x:
+        return {"payoffs": [x["payoffs"][0], total - x["payoffs"][0]]}
+    if "chance" in x:
+        return {"chance": {a: {**b, "then": zero_sum(b["then"], total)} for a, b in x["chance"].items()}}
+    return {**x, "actions": {a: zero_sum(y, total) for a, y in x["actions"].items()}}
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+@pytest.mark.parametrize("seed", range(20))
+def test_matches_table_and_nobody_can_do_better(hidden, seed):
+    spec, every = small(300 + seed, 2, 3 + seed % 2, hidden, ints=seed % 3 > 0)
+    total = float(seed % 4)
+    spec["root"] = zero_sum(spec["root"], total)
+    tree = ip.load_tree(spec)
+    out = ip.solve_zero_sum(tree)
+    v = np.array(list(out["value"].values()))
+    assert v.sum() == pytest.approx(total) and list(out["payoffs"].values()) == pytest.approx(v)
+    assert out["gap"] < 1e-7
+    table = tree.to_game()
+    assert v[0] == pytest.approx(ip.maxmin(table, 0)[1], abs=1e-7)
+    full = {**{q: acts[-1] for q, (_, acts) in every.items()}, **flat(out)}
+    for i, who in enumerate(spec["players"]):
+        mine = {q: acts for q, (p, acts) in every.items() if p == who}
+        for change in itertools.product(*mine.values()):
+            assert value(spec["root"], {**full, **dict(zip(mine, change))})[i] <= v[i] + 1e-7
+
+
+def test_kuhn_poker():
+    out = ip.solve_zero_sum(lib.kuhn_tree())
+    assert out["value"]["Ann"] == pytest.approx(-1 / 18)
+    # Kuhn (1950): Bob's optimal plan is unique; Ann bets a king three times as often as a jack
+    bob, ann = out["plan"]["Bob"], out["plan"]["Ann"]
+
+    def p(said, move):
+        return float(said == move) if isinstance(said, str) else said.get(move, 0.0)
+    assert p(bob["J after check"], "bet") == pytest.approx(1 / 3)
+    assert p(bob["Q after bet"], "call") == pytest.approx(1 / 3)
+    assert p(bob["K after check"], "bet") == p(bob["K after bet"], "call") == pytest.approx(1)
+    assert p(bob["J after bet"], "call") == p(bob["Q after check"], "bet") == pytest.approx(0)
+    bluff = p(ann["J to start"], "bet")
+    assert bluff <= 1 / 3 + 1e-9 and p(ann["K to start"], "bet") == pytest.approx(3 * bluff)
+    assert p(ann["Q after check bet"], "call") == pytest.approx(bluff + 1 / 3)
+
+
+def test_leduc_poker():
+    tree = lib.leduc_tree()
+    assert len(tree.infos) == 288                       # as in the literature
+    out = ip.solve_zero_sum(tree)
+    assert out["value"]["Ann"] == pytest.approx(-0.0856, abs=1e-4) and out["gap"] < 1e-7
+    with pytest.raises(ValueError, match="solve_zero_sum"):
+        ip.subgame_perfect(tree)
+
+
+def test_agrees_with_subgame_perfect_on_one_card_poker():
+    eq, = ip.subgame_perfect(lib.poker_tree())["equilibria"]
+    out = ip.solve_zero_sum(lib.poker_tree())
+    assert out["value"]["Ann"] == pytest.approx(1 / 3)
+    assert out["plan"]["Ann"]["after Low card"] == pytest.approx(eq["plan"]["Ann"]["after Low card"])
+
+
+def test_pure_spite_is_zero_sum():
+    # theta = -1: both only care about the difference
+    out = ip.solve_zero_sum(lib.ultimatum_tree().with_traits(-1))
+    assert out["value"] == pytest.approx({"Proposer": 0, "Responder": 0})
+    assert "adjusted_payoffs" in out
+
+
+def test_what_it_does_not_do():
+    with pytest.raises(ValueError, match="add up to the same number"):
+        ip.solve_zero_sum(lib.ultimatum_tree())
+    with pytest.raises(ValueError, match="exactly 2 players"):
+        ip.solve_zero_sum(ip.load_tree({"players": ["A"], "root": {"payoffs": [1]}}))
+    assert ip.solve_zero_sum(ip.load_tree({"players": ["A", "B"], "root": {"payoffs": [1, 2]}}))["value"] == {"A": 1, "B": 2}
+    assert "solve_zero_sum" in ip.subgame_perfect(lib.kuhn_tree())["notes"][0]
+
+
+# ------------------------------------------------ private traits as a tree
+@pytest.mark.parametrize("seed", range(30))
+def test_private_traits_written_as_a_tree(seed):
+    """Luck picks the types and each player sees only their own: two solvers, one answer."""
+    rng = np.random.default_rng(seed)
+    g = ip.Game(rng.normal(size=(2, 2, 2)))
+    theta, envy = rng.uniform(-1, 1, (2, 2)), rng.uniform(0, 1, (2, 2))
+    prior = rng.dirichlet(np.ones(4) * 2).reshape(2, 2)            # correlated
+    types = [[{"name": f"t{k}", "theta": theta[i, k], "envy": envy[i, k]} for k in range(2)] for i in range(2)]
+    bayes = ip.bayes_nash(ip.unknown_traits(g, types, prior))
+    (P, Q), (A, B) = g.players, g.strategies
+
+    def end(k, u):
+        return {"payoffs": [float(u[i] + theta[i, k[i]] * u[1 - i] - envy[i, k[i]] * max(u[1 - i] - u[i], 0)) for i in (0, 1)]}
+    root = {"chance": {f"{k}{m}": {"prob": float(prior[k, m]), "then": {"player": P, "info": f"{P} t{k}", "actions": {
+        a: {"player": Q, "info": f"{Q} t{m}", "actions": {b: end((k, m), g.U[x, y]) for y, b in enumerate(B)}}
+        for x, a in enumerate(A)}}} for k in range(2) for m in range(2)}}
+    tree = ip.subgame_perfect(ip.load_tree({"players": [P, Q], "root": root}))["equilibria"]
+
+    def numbers(said, acts):
+        return [float(said == a) if isinstance(said, str) else said.get(a, 0.0) for a in acts]
+    one = sorted(np.round([p for who, acts in ((P, A), (Q, B)) for t in ("t0", "t1")
+                           for p in numbers(e["by_type"][who][t]["plays"], acts)], 6).tolist() for e in bayes["pure"] + bayes["mixed"])
+    two = sorted(np.round([p for who, acts in ((P, A), (Q, B)) for t in ("t0", "t1")
+                           for p in numbers(e["plan"][who][f"{who} {t}"], acts)], 6).tolist() for e in tree)
+    assert len(one) == len(two) > 0 and np.allclose(one, two, atol=1e-5)
+
+
+def test_interfaces(capsys):
+    from interplay.__main__ import main
+    main(["tree", "kuhn", "--zero-sum"])
+    assert json.loads(capsys.readouterr().out)["value"]["Bob"] == pytest.approx(1 / 18)
+    with pytest.raises(SystemExit):
+        main(["tree", "entry", "--zero-sum"])
+    assert "add up to the same number" in capsys.readouterr().err
+    m = pytest.importorskip("interplay.mcp_server")
+    assert m.solve_zero_sum_tree("leduc")["value"]["Ann"] == pytest.approx(-0.0856, abs=1e-4)
+    with pytest.raises(m.ToolError, match="solve_zero_sum"):
+        m.solve_tree("leduc")
+    with pytest.raises(m.ToolError, match="add up to the same number"):
+        m.solve_zero_sum_tree("ultimatum")

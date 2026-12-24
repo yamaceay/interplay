@@ -31,7 +31,7 @@ MODULES = {                  # reference order and headings
     "game": "Games", "spec": "Game files", "dominance": "Dominance", "equilibria": "Equilibria",
     "tradeoff": "Pareto trade-offs", "bargaining": "Bargaining", "traits": "Traits", "bayesian": "Unknown traits",
     "repeated": "Repeated games", "reply": "Best reply", "sensitivity": "Uncertain payoffs",
-    "tree": "Game trees", "dynamics": "Learning dynamics", "analyze": "Full report"}
+    "tree": "Game trees", "sequence": "Zero-sum trees", "dynamics": "Learning dynamics", "analyze": "Full report"}
 
 
 def lessons():

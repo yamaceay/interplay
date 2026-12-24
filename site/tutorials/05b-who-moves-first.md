@@ -81,4 +81,24 @@ Ann earns 0.33 per hand
 
 Ann bluffs with a third of her low cards. Never bluffing would tell Bob to fold every time she bets; always bluffing would tell him to call.
 
+### Bigger games
+
+In poker, one player wins what the other loses. Then `solve_zero_sum` finds optimal play even in trees that are far too big for `subgame_perfect`. Here is Kuhn poker, with three cards (jack, queen, king) and one bet:
+
+```python
+kuhn = ip.solve_zero_sum(ip.library.kuhn_tree())
+print("Ann earns", round(kuhn["value"]["Ann"], 4), "per hand")
+bob = kuhn["plan"]["Bob"]
+print("Bob bluffs with a jack:", round(bob["J after check"]["bet"], 2))
+print("Bob calls with a queen:", round(bob["Q after bet"]["call"], 2))
+```
+
+```output
+Ann earns -0.0556 per hand
+Bob bluffs with a jack: 0.33
+Bob calls with a queen: 0.33
+```
+
+Bob moves second, so he learns something from Ann's move before he has to act. Even against perfect play, that is worth 1/18 per hand. `ip.library.leduc_tree()` is a bigger version with two rounds of betting.
+
 **Try it:** `ip.library.entry_tree()` is a newcomer facing the threat of a price war. Is the threat empty?
