@@ -1,0 +1,84 @@
+# Who moves first?
+
+"If you do that, I'll make us both pay." Would they really? Draw who moves when, and empty threats give themselves away.
+
+A payoff table treats everybody as if they chose at the same moment. Often one person moves first and the other **reacts**. That calls for a **tree**: each point says who chooses, and each action says what follows.
+
+```python
+import interplay as ip
+
+offer = ip.load_tree({
+    "players": ["Proposer", "Responder"],
+    "root": {"player": "Proposer", "actions": {
+        "Fair": {"payoffs": [5, 5]},
+        "Greedy": {"player": "Responder", "actions": {
+            "Accept": {"payoffs": [8, 2]},
+            "Refuse": {"payoffs": [0, 0]}}}}}})
+
+for e in ip.subgame_perfect(offer)["equilibria"]:
+    print(e["plan"], e["payoffs"])
+```
+
+```output
+{'Proposer': {'start': 'Greedy'}, 'Responder': {'after Greedy': 'Accept'}} {'Proposer': 8.0, 'Responder': 2.0}
+```
+
+To solve it, start at the end. After a greedy offer, a selfish responder prefers 2 to nothing. The proposer sees that coming, and is greedy.
+
+## Empty threats
+
+"I'll refuse a greedy offer!" would scare the proposer into being fair, *if they believed it*. As a table, that even counts as stable. The tree shows why it isn't believable:
+
+```python
+for t in ip.empty_threats(offer):
+    w = t["weak_point"]
+    print(t["profile"], f"- but {w['at']}, {w['player']} would rather {w['would_do']} (+{w['gain']:g})")
+```
+
+```output
+['Fair', 'Refuse'] - but after Greedy, Responder would rather Accept (+2)
+```
+
+An outcome without empty threats is called **subgame perfect**: everybody would do what they say, everywhere in the tree.
+
+## When the threat is real
+
+Give the responder some envy, and refusing is no longer a bluff:
+
+```python
+for s in ip.tree_sweep(offer, "envy", vary=["Responder"])["segments"]:
+    path = s["equilibria"][0]["outcomes"][0]["path"]
+    print(f"envy {s['from']:.2f} to {s['to']:.2f}:", " > ".join(path))
+```
+
+```output
+envy 0.00 to 0.33: Greedy > Accept
+envy 0.33 to 1.00: Fair
+```
+
+Above ⅓ the proposer has to be fair. Envy costs the responder nothing here: because it makes the threat real, they get 5 instead of 2.
+
+## Hidden cards
+
+Sometimes you react without knowing everything. Decisions a player can't tell apart share the same `info` name. In one-card poker, Ann sees her card and may bet; Bob only sees the bet.
+
+```python
+poker = ip.library.poker_tree()
+e = ip.subgame_perfect(poker)["equilibria"][0]
+for who, plan in e["plan"].items():
+    for where, choice in plan.items():
+        text = choice if isinstance(choice, str) else {a: round(p, 2) for a, p in choice.items()}
+        print(f"{who}, {where}: {text}")
+print("Ann earns", round(e["payoffs"]["Ann"], 2), "per hand")
+```
+
+```output
+Ann, after High card: Bet
+Ann, after Low card: {'Check': 0.67, 'Bet': 0.33}
+Bob, Ann bets: {'Call': 0.67, 'Fold': 0.33}
+Ann earns 0.33 per hand
+```
+
+Ann bluffs with a third of her low cards. Never bluffing would tell Bob to fold every time she bets; always bluffing would tell him to call.
+
+**Try it:** `ip.library.entry_tree()` is a newcomer facing the threat of a price war. Is the threat empty?

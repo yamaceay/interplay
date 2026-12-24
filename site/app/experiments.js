@@ -76,6 +76,7 @@
   const all = Object.keys(GAMES).filter((n) => n !== "ultimatum");
   // the anchor may point below sections that grow while loading
   Promise.allSettled([mount("kindness", "traits", "cafes", all), mount("fairness", "fairness", "ultimatum", ["ultimatum", "cafes", "prisoners_dilemma", "stag_hunt"]),
+    Tree.mount(document.querySelector("#threats .lab")),
     mount("trust", "trust", "prisoners_dilemma", ["cafes", "prisoners_dilemma", "stag_hunt"]),
     mount("patience", "patience", "prisoners_dilemma", ["cafes", "prisoners_dilemma", "chicken"]), detective(), mount("split", "split", "chicken", ["cafes", "chicken", "battle_of_sexes", "prisoners_dilemma"])])
     .then(() => { if (location.hash && scrollY < 40) document.getElementById(location.hash.slice(1))?.scrollIntoView(); });

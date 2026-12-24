@@ -16,6 +16,7 @@ import interplay as ip
 from interplay.output import plain
 from interplay.repeated import machine
 from interplay.traits import _felt
+from interplay.tree import _report
 
 MAX_CELLS = 36
 trusted = False              # set by build.py and the tests, which only run our own lessons
@@ -141,6 +142,41 @@ def fairness_at(game, envy, guilt):
     g = _game(game)
     return {**ip.trait_equilibria(g, max_support_size=10, envy=envy, guilt=guilt),
             "adjusted": _pack(_felt(g, 0, None, envy, guilt))}
+
+
+def _tree(name):
+    return ip.library.TREES[name]()
+
+
+@_reply
+def tree_moves(name, what, low, high):
+    return ip.tree_sweep(_tree(name), what, low, high)
+
+
+@_reply
+def tree_at(name, what, level):
+    """One built-in tree at one trait level, as a flat list of nodes to draw."""
+    tree = _tree(name).with_traits(**{what: level})
+    r = _report(tree)
+    eq = r["equilibria"][0]
+    nodes, ends = [], {tuple(o["path"]): o["prob"] for o in eq["outcomes"]}
+    for k, x in enumerate(tree.nodes):
+        prob = 1.0
+        if k:
+            up = tree.nodes[x.parent]
+            if up.player >= 0:
+                said = eq["plan"][tree.players[up.player]].get(tree.infos[up.info].name, {})
+                prob = said.get(x.path[-1], 0.0) if isinstance(said, dict) else float(said == x.path[-1])
+            else:
+                prob = up.probs[up.children.index(k)]
+        nodes.append({"parent": x.parent, "player": x.player, "action": x.path[-1] if x.path else None, "prob": prob,
+                      "depth": len(x.path), "reach": ends.get(x.path, 0.0), "payoffs": None if x.children else tree.material[k]})
+    doubts = []
+    for t in r["empty_threats"] or []:
+        if "weak_point" in t and t["weak_point"] not in doubts:
+            doubts.append(t["weak_point"])
+    return {"players": tree.players, "nodes": nodes, "ends": eq["outcomes"], "payoffs": eq["payoffs"], "doubts": doubts,
+            "count": len(r["equilibria"]), "together": [i.nodes for i in tree.infos if len(i.nodes) > 1], "odd": tree.note}
 
 
 def _types(g, theta, grudge, q):

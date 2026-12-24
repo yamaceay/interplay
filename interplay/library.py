@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from .game import Game
+from .tree import GameTree, load_tree
 
 
 def prisoners_dilemma() -> Game:
@@ -110,6 +111,51 @@ def legacy_payoff() -> Game:
     A = np.array([[0, 0, 0, 0], [0, 0, -1, -1], [0, 1, 0, -1], [0, 1, 1, 0]], float)
     return Game.from_bimatrix(A)
 
+
+# --------------------------------------------------------------- game trees
+def _split(a: float, b: float) -> dict:
+    return {"payoffs": [a, b]}
+
+
+def _tree(players: list[str], root: dict) -> GameTree:
+    return load_tree({"players": players, "root": root})
+
+
+def ultimatum_tree() -> GameTree:
+    """Split 10, take it or leave it, with the order of moves: is the threat to refuse real?"""
+    return _tree(["Proposer", "Responder"], {"player": "Proposer", "actions": {
+        share: {"player": "Responder", "actions": {"Accept": _split(10 - x, x), "Refuse": _split(0, 0)}}
+        for share, x in (("Fair", 5), ("Greedy", 2))}})
+
+
+def entry_tree() -> GameTree:
+    """A newcomer considers entering a market; the incumbent threatens a price war."""
+    return _tree(["Newcomer", "Incumbent"], {"player": "Newcomer", "actions": {
+        "Stay out": _split(0, 10),
+        "Enter": {"player": "Incumbent", "actions": {"Fight": _split(-2, 1), "Share": _split(4, 4)}}}})
+
+
+def centipede_tree(rounds: int = 6) -> GameTree:
+    """A growing pot: take the bigger share now, or pass and trust the other? Selfish players take at once."""
+    node = _split(rounds + 1, rounds + 1)
+    for k in range(rounds, 0, -1):
+        first = k % 2 == 1
+        taker, other = k + 2, k - 1
+        node = {"player": "Ann" if first else "Bob", "actions": {
+            "Take": _split(taker, other) if first else _split(other, taker), "Pass": node}}
+    return _tree(["Ann", "Bob"], node)
+
+
+def poker_tree() -> GameTree:
+    """One-card poker: Ann sees her card and may bet; Bob calls or folds without seeing it. Bluffing pays, sometimes."""
+    def hand(sign):
+        return {"player": "Ann", "actions": {
+            "Check": _split(sign, -sign),
+            "Bet": {"player": "Bob", "info": "Ann bets", "actions": {"Call": _split(2 * sign, -2 * sign), "Fold": _split(1, -1)}}}}
+    return _tree(["Ann", "Bob"], {"chance": {"High card": {"prob": 0.5, "then": hand(1)}, "Low card": {"prob": 0.5, "then": hand(-1)}}})
+
+
+TREES = {f.__name__.removesuffix("_tree"): f for f in [ultimatum_tree, entry_tree, centipede_tree, poker_tree]}
 
 ALL = {f.__name__: f for f in [prisoners_dilemma, mixed_dominance_example, weak_order_dependence,
                                battle_of_sexes, chicken, matching_pennies, rock_paper_scissors,

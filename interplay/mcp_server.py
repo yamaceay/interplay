@@ -39,6 +39,7 @@ from .sensitivity import elicitation_targets, questions, robust_vs_nominal
 from .spec import SpecError, game_to_spec, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
 from .traits import _felt, trait_equilibria, trait_sweep
+from .tree import _report, load_tree, tree_sweep
 
 # ------------------------------------------------------------------ limits
 MAX_PLAYERS = 6
@@ -48,12 +49,20 @@ MAX_SUPPORT_ENUM = 16     # m1 + m2 for mixed Nash enumeration
 MAX_GRAPH_STATES = 20000
 MAX_ITERS = 50000
 MAX_TYPES = 6              # per player
+MAX_TREE_NODES = 3000
 
 GameArg = Annotated[
     dict[str, Any] | list[Any] | str,
     Field(description="The game: a GameSpec object {players, strategies, outcomes}, a compact "
                       "object {payoffs: tensor of shape (m_1,...,m_n,n)} or {bimatrix: [A, B]}, "
                       "or the name of a library game (see list_library_games)."),
+]
+TreeArg = Annotated[
+    dict[str, Any] | str,
+    Field(description="The game tree: {players: [names], root: node}. A node is {player, actions: {name: node}}, "
+                      "or {chance: {name: {prob, then: node}}}, or {payoffs: [one per player]}. Decisions a player "
+                      "cannot tell apart share the same `info` name and the same actions. Or a built-in tree: "
+                      + ", ".join(library.TREES) + "."),
 ]
 PlayerArg = Annotated[str | int, Field(description="Player name, or 0-based index.")]
 
@@ -110,9 +119,9 @@ mcp = MCPServer(
     name="interplay",
     version=__version__,
     instructions=(
-        "Solvers for finite normal-form games: dominance with certificates, iterated "
+        "Solvers for finite games, as payoff tables or trees: dominance with certificates, iterated "
         "elimination (all orders), Nash / correlated equilibria, Pareto trade-offs, bargaining, "
-        "cooperative/spiteful/fairness-minded traits (known or private), repeated games, payoff-uncertainty sensitivity and learning dynamics. Pass games as GameSpec "
+        "cooperative/spiteful/fairness-minded traits (known or private), repeated games, game trees with an order of moves (which threats are real), payoff-uncertainty sensitivity and learning dynamics. Pass games as GameSpec "
         "objects; payoffs may be [low, high] intervals. Results carry certificates "
         "(dominating mixtures, belief witnesses, equilibrium gaps) that can be checked."
     ),
@@ -572,6 +581,64 @@ def best_reply_tool(
     try:
         return _jsonable(best_reply(g, _player(g, player), history, target, delta,
                                     STRATEGIES if candidates is None else candidates, prior, punishment, noise))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+
+
+def _tree(obj):
+    if isinstance(obj, str):
+        if obj not in library.TREES:
+            raise ToolError(f"unknown built-in tree {obj!r}; available: {sorted(library.TREES)}")
+        return library.TREES[obj]()
+    try:
+        tree = load_tree(obj)
+    except SpecError as e:
+        raise ToolError(f"invalid tree: {e}") from None
+    if tree.n > MAX_PLAYERS or len(tree.nodes) > MAX_TREE_NODES:
+        raise ToolError(f"at most {MAX_PLAYERS} players and {MAX_TREE_NODES} nodes supported")
+    return tree
+
+
+@mcp.tool(annotations=READ_ONLY)
+def solve_tree(tree: TreeArg, theta: ThetaArg = 0.0, envy: EnvyArg = 0.0, guilt: GuiltArg = 0.0,
+               as_game: Annotated[bool, Field(description="Also return `game`, the payoff table as a GameSpec "
+                                              "for the other tools")] = False) -> dict[str, Any]:
+    """Use this when players move one after another, or see only part of what happened.
+    Returns the subgame-perfect equilibria (nobody relies on a threat they would not
+    carry out): the `plan` for every situation, the `outcomes` and expected `payoffs`.
+    `empty_threats` lists what looks stable in the payoff table but is not believable,
+    and why. Traits apply to the final payoffs."""
+    t = _tree(tree)
+    try:
+        t = t.with_traits(theta, envy, guilt)
+        out = _report(t)
+        if as_game:
+            table = t.to_game()
+            if table.U[..., 0].size > MAX_CELLS:
+                raise ToolError(f"the payoff table has more than {MAX_CELLS} cells")
+            out["game"] = game_to_spec(table)
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+    return _jsonable(out)
+
+
+@mcp.tool(name="tree_sweep", annotations=READ_ONLY)
+def tree_sweep_tool(
+    tree: TreeArg,
+    what: Annotated[Literal["theta", "envy", "guilt"], Field(description="Which trait moves")] = "theta",
+    low: Annotated[float | None, Field(ge=-100, le=100, description="Default -1 for theta, 0 for envy and guilt")] = None,
+    high: Annotated[float, Field(ge=-100, le=100)] = 1.0,
+    vary: Annotated[list[str | int] | None, Field(description="Players whose trait moves; default all")] = None,
+    theta: float | list[float] = 0.0,
+    envy: EnvyArg = 0.0,
+    guilt: GuiltArg = 0.0,
+) -> dict[str, Any]:
+    """At which level of kindness, envy or guilt does play in a game tree change, for example
+    when does a threat become real? Returns the exact thresholds, and the subgame-perfect
+    equilibria between them. Only for trees in which nothing is hidden."""
+    t = _tree(tree)
+    try:
+        return _jsonable(tree_sweep(t, what, low, high, theta, envy, guilt, vary))
     except ValueError as e:
         raise ToolError(str(e)) from None
 

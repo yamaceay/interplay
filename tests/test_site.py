@@ -77,6 +77,19 @@ def test_hidden_opponent(name, after_defection, later):
     assert beliefs[name] == pytest.approx(max(beliefs.values()))
 
 
+def test_trees():
+    at = call("tree_at", "ultimatum", "envy", 0)
+    assert at["ends"][0]["path"] == ["Greedy", "Accept"] and "Refuse" in [d["says"] for d in at["doubts"]]
+    assert call("tree_at", "ultimatum", "envy", 0.5)["ends"][0]["path"] == ["Fair", "Accept"]
+    for name in ip.library.TREES:
+        at = call("tree_at", name, "guilt", 0.3)
+        assert sum(x["reach"] for x in at["nodes"]) == pytest.approx(1)
+        for k, x in enumerate(at["nodes"]):
+            if not x["payoffs"]:
+                assert sum(y["prob"] for y in at["nodes"] if y["parent"] == k) == pytest.approx(1)
+    assert call("tree_moves", "centipede", "theta", -1, 1)["thresholds"] == pytest.approx([0.5])
+
+
 def test_bargain():
     r = call("bargain", CAFES, "nash", "hull", 0.5)
     assert r["payoffs"] == pytest.approx({"Ada": 6, "Ben": 6}, abs=1e-5)
