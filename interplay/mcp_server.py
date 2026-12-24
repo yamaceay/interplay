@@ -36,6 +36,7 @@ from .output import tidy
 from .repeated import STRATEGIES, critical_discount, folk_theorem, learn_strategy, patience_sweep, repeated_strategies
 from .reply import best_reply
 from .sensitivity import elicitation_targets, questions, robust_vs_nominal
+from .sequence import solve_zero_sum
 from .spec import SpecError, game_to_spec, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
 from .traits import _felt, trait_equilibria, trait_sweep
@@ -620,6 +621,19 @@ def solve_tree(tree: TreeArg, theta: ThetaArg = 0.0, envy: EnvyArg = 0.0, guilt:
     except ValueError as e:
         raise ToolError(str(e)) from None
     return _jsonable(out)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def solve_zero_sum_tree(tree: TreeArg, theta: ThetaArg = 0.0, envy: EnvyArg = 0.0, guilt: GuiltArg = 0.0) -> dict[str, Any]:
+    """Optimal play in a 2-player tree where one player wins what the other loses, such as
+    poker, including bluffs. Handles trees far too big for solve_tree. Returns the `value`
+    each player can guarantee, one optimal `plan`, and `gap`, what the players could still
+    gain by deviating (0 = exact). Not necessarily the best reaction to mistakes."""
+    t = _tree(tree)
+    try:
+        return _jsonable(solve_zero_sum(t.with_traits(theta, envy, guilt)))
+    except (ValueError, RuntimeError) as e:
+        raise ToolError(str(e)) from None
 
 
 @mcp.tool(name="tree_sweep", annotations=READ_ONLY)

@@ -276,7 +276,7 @@ def _plans(tree: GameTree, inside: Mapping[int, tuple], who: str) -> list[dict[i
     def _limit(plans):
         if len(plans) > MAX_PLANS:
             raise ValueError(f"{who} has more than {MAX_PLANS} plans in one part of the tree; "
-                             "it is too big to solve as a table")
+                             "it is too big to solve as a table (solve_zero_sum may help)")
     for q in sorted(inside, key=lambda q: -len(inside[q])):       # latest decisions first
         done[q] = [{q: a, **s} for a in range(len(tree.infos[q].actions)) for s in combine((q, a))]
         _limit(done[q])
@@ -330,7 +330,8 @@ class _Solver:
             small = Game(game.U[tuple(slice(None) if p in active else 0 for p in range(tree.n))][..., [i, j]])
             mixed = nash_2p(small, self.support)
             if mixed is None:
-                self._note("a part of the tree is too large to look for mixed equilibria")
+                self._note("a part of the tree is too large to look for mixed equilibria; "
+                           "if the payoffs always add up to the same number, use solve_zero_sum")
             for x_, y_ in mixed or ():
                 if max((x_ > 1e-9).sum(), (y_ > 1e-9).sum()) > 1:
                     sigma = [np.ones(1)] * tree.n

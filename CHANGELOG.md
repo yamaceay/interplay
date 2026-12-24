@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 (2026-12-24)
+
+- **Bigger zero-sum trees:** `solve_zero_sum` finds optimal play in two-player trees where one player wins what the other loses, using the sequence form. The size grows with the tree, not with the number of plans. `gap` proves how close to optimal the result is.
+- Built-in trees: Kuhn poker and Leduc poker.
+- `interplay tree --zero-sum` on the command line, `solve_zero_sum_tree` in the MCP server, and a new part in the lesson "Who moves first?".
+
 ## 0.5.0 (2026-12-24)
 
 ### New
