@@ -24,7 +24,7 @@ deviations, Nash = CE restricted to product distributions. No-external-regret
 learning converges (in empirical frequency) to CCE, no-swap-regret to CE.
 
 Other modules keep the conditions and change the payoffs in D: traits add theta times the
-others' payoffs (linear in theta), private types average D over beliefs (linear in a
+others' payoffs or subtract envy and guilt (linear in each), private types average D over beliefs (linear in a
 probability), and repeated games add discounted continuation values (polynomial in delta).
 That is why their sweeps can find thresholds exactly.
 

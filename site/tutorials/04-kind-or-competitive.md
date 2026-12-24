@@ -58,6 +58,41 @@ for e in ip.trait_equilibria(pd, 0.8, rules)["pure_nash"]:
 
 Now there are two stable outcomes. Which one happens is a matter of trust.
 
+## Fair, not just kind
+
+Some people don't want to give, they want things to be **even**. Two feelings do the work:
+
+> what I care about = my payoff − envy × (how far I'm behind) − guilt × (how far I'm ahead)
+
+The classic test: one person offers a split of 10, the other takes it or both get nothing. Would you accept 2 while the other keeps 8?
+
+```python
+offer = ip.library.ultimatum()
+for s in ip.trait_sweep(offer, 0, 1, what="envy")["segments"]:
+    print(f"envy from {s['from']:.2f} to {s['to']:.2f}:", s["pure_nash"])
+```
+
+```output
+envy from 0.00 to 0.33: [['Fair', 'Reject greedy'], ['Greedy', 'Accept any']]
+envy from 0.33 to 1.00: [['Fair', 'Reject greedy']]
+```
+
+Above ⅓, turning down the greedy offer feels better than accepting it, so only the fair split is left. Below ⅓ the refusal can still show up as stable, but it's a bluff: faced with a real greedy offer, the responder would rather take the 2.
+
+Guilt helps in the Prisoner's Dilemma too, but not in the same way as kindness:
+
+```python
+for s in ip.trait_sweep(pd, 0, 1, what="guilt")["segments"]:
+    print(f"guilt from {s['from']:.2f} to {s['to']:.2f}:", s["pure_nash"])
+```
+
+```output
+guilt from 0.00 to 0.40: [['Defect', 'Defect']]
+guilt from 0.40 to 1.00: [['Cooperate', 'Cooperate'], ['Defect', 'Defect']]
+```
+
+Enough guilt makes cooperation stable, but defecting together **stays** stable: nobody is ahead there, so nobody feels guilty.
+
 ## How much trust?
 
 Say you know that you are fair, but not whether the other one is. How sure must you be before cooperating makes sense?

@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-24)
 
 ### New
+
+- **Inequality aversion:** players can mind being behind (`envy`) or ahead (`guilt`), after Fehr and Schmidt. Works in `with_traits`, `trait_equilibria`, `trait_sweep` (`what="envy"` or `"guilt"`), private types, the command line, the MCP server and the website.
+- `library.ultimatum`: a take-it-or-leave-it offer.
 
 - `learn_strategy` and `best_reply` return `fit`: how many moves the closest candidate failed to predict, and whether slips can explain that. `none_fit` means no candidate matches, so the beliefs should be ignored. Before, somebody playing at random was confidently given one of the strategies.
 - `patience_sweep` is exact: thresholds are roots of polynomials instead of grid search, so narrow windows are found. `isolated` lists single values of delta at which more holds than on either side.

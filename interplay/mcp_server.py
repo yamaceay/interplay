@@ -82,6 +82,8 @@ class TraitType(BaseModel):
     name: str = Field(min_length=1, description="e.g. \"cooperative\"")
     theta: float | list[float] = Field(description="Concern for others' payoffs: > 0 cooperative, 0 selfish, "
                                        "< 0 spiteful. One number, or one per player.")
+    envy: float = Field(0.0, allow_inf_nan=False, description="Dislike of getting less than others.")
+    guilt: float = Field(0.0, allow_inf_nan=False, description="Dislike of getting more than others.")
     prob: float | None = Field(None, ge=0, le=1, description="Probability; omit for all types = equally likely.")
     rules: list[TypeRule] = Field(default_factory=list, max_length=100)
 
@@ -95,6 +97,10 @@ ThetaArg = Annotated[
     Field(description="How much players value others' payoffs: > 0 cooperative, 0 selfish, < 0 spiteful. "
                       "One number for everyone, one per player, or a matrix theta[i][j] = i's concern for j."),
 ]
+EnvyArg = Annotated[float | list[float], Field(description="Dislike of getting less than the others (inequality aversion), "
+                                               "usually 0 to 2. One number, or one per player.")]
+GuiltArg = Annotated[float | list[float], Field(description="Dislike of getting more than the others (inequality aversion), "
+                                                "usually 0 to 1. One number, or one per player.")]
 RulesArg = Annotated[list[TraitRule] | None, Field(max_length=100, description="Situation-dependent exceptions to theta.")]
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True,
@@ -106,7 +112,7 @@ mcp = MCPServer(
     instructions=(
         "Solvers for finite normal-form games: dominance with certificates, iterated "
         "elimination (all orders), Nash / correlated equilibria, Pareto trade-offs, bargaining, "
-        "cooperative/spiteful traits (known or private), repeated games, payoff-uncertainty sensitivity and learning dynamics. Pass games as GameSpec "
+        "cooperative/spiteful/fairness-minded traits (known or private), repeated games, payoff-uncertainty sensitivity and learning dynamics. Pass games as GameSpec "
         "objects; payoffs may be [low, high] intervals. Results carry certificates "
         "(dominating mixtures, belief witnesses, equilibrium gaps) that can be checked."
     ),
@@ -379,17 +385,18 @@ def _rules(rules: list[TraitRule] | None) -> list[dict]:
 
 
 @mcp.tool(annotations=READ_ONLY)
-def apply_traits(game: GameArg, theta: ThetaArg = 0.0, rules: RulesArg = None) -> dict[str, Any]:
-    """Model cooperative, selfish or spiteful players: each maximises own payoff +
-    theta * others' payoffs. Returns the Nash equilibria with both the material
+def apply_traits(game: GameArg, theta: ThetaArg = 0.0, rules: RulesArg = None,
+                 envy: EnvyArg = 0.0, guilt: GuiltArg = 0.0) -> dict[str, Any]:
+    """Model cooperative, selfish, spiteful or fairness-minded players: each maximises own
+    payoff + theta * others' payoffs - envy * (how far behind) - guilt * (how far ahead). Returns the Nash equilibria with both the material
     `payoffs` players receive and the `adjusted_payoffs` they act on, plus
     `adjusted_game`, a GameSpec to pass to any other tool. `rules` make the trait
     depend on the outcome. Assumes payoffs are comparable between players."""
     g, ordinal = _game(game)
     _no_ordinal(ordinal, "applying traits")
     try:
-        out = trait_equilibria(g, theta, _rules(rules), max_support_size=MAX_SUPPORT_ENUM)
-        out["adjusted_game"] = game_to_spec(with_traits(g, theta, _rules(rules)))
+        out = trait_equilibria(g, theta, _rules(rules), MAX_SUPPORT_ENUM, envy, guilt)
+        out["adjusted_game"] = game_to_spec(with_traits(g, theta, _rules(rules), envy, guilt))
     except ValueError as e:
         raise ToolError(str(e)) from None
     return _jsonable(out)
@@ -398,22 +405,25 @@ def apply_traits(game: GameArg, theta: ThetaArg = 0.0, rules: RulesArg = None) -
 @mcp.tool(name="trait_sweep", annotations=READ_ONLY)
 def trait_sweep_tool(
     game: GameArg,
-    low: Annotated[float, Field(ge=-100, le=100)] = -1.0,
+    low: Annotated[float | None, Field(ge=-100, le=100, description="Default -1 for theta, 0 for envy and guilt")] = None,
     high: Annotated[float, Field(ge=-100, le=100)] = 1.0,
     vary: Annotated[list[str | int] | None, Field(description="Players whose trait moves; default all")] = None,
     toward: Annotated[list[str | int] | None, Field(description="Towards which players it moves; default all")] = None,
     theta: ThetaArg = 0.0,
     rules: RulesArg = None,
+    envy: EnvyArg = 0.0,
+    guilt: GuiltArg = 0.0,
+    what: Annotated[Literal["theta", "envy", "guilt"], Field(description="Which trait moves")] = "theta",
 ) -> dict[str, Any]:
-    """At which level of cooperativeness does behaviour change? Moves the trait from
-    low to high and returns the exact thresholds, and between them the pure Nash
-    equilibria and strictly dominant strategies. Traits not in vary/toward stay at
-    `theta`; `rules` always win. Payoffs shown are material. Mixed equilibria are
+    """At which level of kindness, envy or guilt does behaviour change? Moves the trait
+    `what` from low to high and returns the exact thresholds, and between them the pure Nash
+    equilibria and strictly dominant strategies. Everything else stays at
+    `theta`, `envy` and `guilt`; `rules` always win for theta. Payoffs shown are material. Mixed equilibria are
     not tracked: use apply_traits at a given theta."""
     g, ordinal = _game(game)
     _no_ordinal(ordinal, "a trait sweep")
     try:
-        return _jsonable(trait_sweep(g, low, high, theta, vary, toward, _rules(rules)))
+        return _jsonable(trait_sweep(g, low, high, theta, vary, toward, _rules(rules), envy, guilt, what))
     except ValueError as e:
         raise ToolError(str(e)) from None
 

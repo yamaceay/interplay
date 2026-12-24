@@ -17,7 +17,7 @@ margin, the belief that makes a strategy a best response, the equilibrium gap.
 | **Equilibria** | pure Nash (n players), all mixed Nash of 2-player games by support enumeration, correlated / coarse correlated equilibria by LP, Stackelberg commitment, maxmin |
 | **Pareto trade-offs** | `pareto_tradeoff(game, alpha)`: the outcome that favours player a (α→1) or player b (α→0) and stays on the Pareto frontier, over CE, CCE, Nash or pure profiles; plus the exact frontier |
 | **Bargaining** | `bargaining_solution(game, rule, alpha)`: asymmetric Nash, Kalai–Smorodinsky or egalitarian split of the gains over a disagreement point, over CE, CCE or all lotteries (`hull`), with an optimality certificate for the Nash rule |
-| **Traits** | cooperative, selfish or spiteful players: each values own payoff + θ × others' payoffs, with θ per pair and per situation; `trait_sweep` finds the exact θ where behaviour changes |
+| **Traits** | cooperative, selfish or spiteful players: each values own payoff + θ × others' payoffs, with θ per pair and per situation, minus envy and guilt over unequal outcomes; `trait_sweep` finds the exact point where behaviour changes |
 | **Unknown traits** | players know their own trait but only the odds of the others': Bayes–Nash equilibria by type, and `belief_sweep` for the exact probability at which behaviour changes; correlated types supported |
 | **Repeated games** | how patient players must be to sustain a profile (`critical_discount`), whether tit-for-tat, grim trigger etc. are equilibria with credible threats, folk-theorem checks, `learn_strategy`: which strategy is the other player using?, and `best_reply`: what to do about it, and whether testing them is worth it |
 | **Payoff uncertainty** | payoffs as `[low, high]` intervals: which conclusions are robust, and the few payoffs worth pinning down to settle the rest |
@@ -46,6 +46,7 @@ interplay tradeoff examples/price_war_spec.json --alpha 0.8 --over CE
 interplay tradeoff examples/price_war_spec.json --frontier --over CE
 interplay bargain examples/price_war_spec.json --rule nash --alpha 0.6 --over hull
 interplay traits examples/price_war_spec.json --sweep -1 1   # at which θ does behaviour change?
+interplay traits examples/price_war_spec.json --sweep 0 1 --what guilt
 interplay beliefs examples/price_war_spec.json \
   --types '[{"name": "kind", "theta": 0.5}, {"name": "selfish", "theta": 0}]'
 interplay repeat examples/price_war_spec.json --target Premium Premium
@@ -79,6 +80,13 @@ rules = [{"player": "Row", "when": {"Col": "Defect"}, "theta": 0},
          {"player": "Col", "when": {"Row": "Defect"}, "theta": 0}]
 ip.trait_equilibria(pd, theta=0.8, rules=rules)["pure_nash"]
 ip.analyze(ip.with_traits(pd, 0.8, rules))    # an ordinary Game: every solver works on it
+```
+
+Players can also dislike unequal outcomes (inequality aversion): `envy` when they get less, `guilt` when they get more.
+
+```python
+ip.trait_sweep(ip.library.ultimatum(), what="envy")["thresholds"]   # [0.333]: above it, a greedy offer is refused
+ip.trait_equilibria(pd, guilt=0.5)["pure_nash"]                     # cooperating is stable, but so is defecting
 ```
 
 θ > 0 is cooperative, 0 selfish, < 0 spiteful. It weighs one player's payoffs against another's,
@@ -164,7 +172,7 @@ Dominance, never-best-response, CE, CCE and Nash are all linear (Nash: bilinear)
 on this one tensor, with different quantifiers. Regret-learning dynamics are the online version
 of the same conditions. The rest of the package changes the payoffs, not the idea:
 
-- **Traits** add θ × others' payoffs. The gains become `D + θ·D'`, linear in θ, so `trait_sweep` finds
+- **Traits** add θ × others' payoffs, or subtract envy and guilt × the difference. The gains become `D + θ·D'`, linear in θ, so `trait_sweep` finds
   exactly where a condition starts or stops holding.
 - **Private types** average the gains over beliefs, which is linear in a probability (`belief_sweep`).
 - **Repeated games** add what happens next: `(1−δ)·D` plus δ × the change in continuation value.

@@ -11,11 +11,21 @@ The trait may depend on the situation through ``rules``: "Row is generous, excep
 Col defects" is theta 0.8 plus the rule {"player": "Row", "when": {"Col": "Defect"},
 "theta": 0}. A rule looks at the outcome being valued, not at beliefs or intentions.
 
+Players may also dislike unequal outcomes (Fehr and Schmidt, 1999):
+
+    v_i -= envy_i * (average amount by which others are ahead of i)
+         + guilt_i * (average amount by which i is ahead of others)
+
+Kindness and guilt differ: a kind player gives to anybody, a guilty one only to those who
+have less. So kindness can make cooperation the only outcome, while guilt usually makes it
+possible but leaves mutual defection stable too, because nobody is ahead there.
+
 ``with_traits`` returns an ordinary Game, so every solver applies to it. Behaviour comes
 from v; what players actually receive is still u, so results report both.
 
 theta adds one player's payoffs to another's. It therefore needs cardinal payoffs in
-comparable units: rescaling one player's payoffs changes what theta means.
+comparable units: rescaling one player's payoffs changes what theta means. Envy and guilt
+compare levels, so for them the zero points must be comparable as well.
 """
 from __future__ import annotations
 
@@ -88,27 +98,64 @@ def _theta_tensor(game: Game, theta: Theta, rules: Sequence[dict] | None):
     return T, fixed
 
 
+def _per_player(game: Game, x: Any, what: str) -> np.ndarray:
+    try:
+        a = np.asarray(x, float)
+    except (TypeError, ValueError):
+        a = np.array(np.nan)
+    if a.shape not in ((), (game.n,)) or not np.isfinite(a).all():
+        raise ValueError(f"{what} must be a finite number or {game.n} numbers (one per player)")
+    return np.broadcast_to(a, (game.n,)).copy()
+
+
+def _inequality(U: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(how far the others are ahead of i, how far i is ahead of them), averaged over them."""
+    lead = U[..., :, None] - U[..., None, :]                    # [..., i, j] = u_i - u_j
+    others = max(U.shape[-1] - 1, 1)
+    return np.maximum(-lead, 0).sum(-1) / others, np.maximum(lead, 0).sum(-1) / others
+
+
 # ------------------------------------------------------------- transformation
-def with_traits(game: Game, theta: Theta = 0.0, rules: Sequence[dict] | None = None) -> Game:
+def with_traits(game: Game, theta: Theta = 0.0, rules: Sequence[dict] | None = None,
+                envy: float | Sequence[float] = 0.0, guilt: float | Sequence[float] = 0.0) -> Game:
     """The game players actually play when they value outcomes by v.
 
     ``theta``: one number, one per player, or a matrix theta[i][j] (i's concern for j; the
     diagonal is ignored). ``rules``: dicts with ``player``, ``theta``, and optionally
     ``toward`` (default: everyone else) and ``when`` ({player: strategy}, default: always).
-    Later rules win. Interval payoffs stay intervals that contain every possible value of v."""
+    Later rules win and concern theta only. ``envy`` / ``guilt``: dislike of being behind /
+    ahead, one number or one per player. Interval payoffs become the exact range of v."""
     T, _ = _theta_tensor(game, theta, rules)
-
-    def mix(own, other):
-        return own + np.einsum("...ij,...j->...i", T, other)
+    envy, guilt = _per_player(game, envy, "envy"), _per_player(game, guilt, "guilt")
+    behind, ahead = _inequality(game.U)
+    V = game.U + np.einsum("...ij,...j->...i", T, game.U) - envy * behind - guilt * ahead
 
     lo = hi = None
     if game.has_intervals:
-        pos, neg = np.maximum(T, 0), np.minimum(T, 0)
-        up = lambda A, B: np.einsum("...ij,...j->...i", A, B)
-        lo = game.U_low + up(pos, game.U_low) + up(neg, game.U_high)
-        hi = game.U_high + up(pos, game.U_high) + up(neg, game.U_low)
-    return Game(mix(game.U, game.U), list(game.players), [list(s) for s in game.strategies],
+        lo, hi = _bounds(game, T, envy, guilt)
+    return Game(V, list(game.players), [list(s) for s in game.strategies],
                 [s.copy() for s in game.survivors], U_low=lo, U_high=hi)
+
+
+def _bounds(game: Game, T, envy, guilt) -> tuple[np.ndarray, np.ndarray]:
+    """Exact range of v over the payoff intervals. For a fixed u_i the others' terms separate,
+    and each is linear in u_j except for a kink at u_j = u_i. As u_i moves, kinks appear only at
+    the others' bounds. So trying those points for u_i, and for u_j its bounds and u_i, is enough."""
+    L, H, n = game.U_low, game.U_high, game.n
+    lo, hi = np.empty_like(L), np.empty_like(H)
+    for i in range(n):
+        points = np.stack([np.clip(X[..., j], L[..., i], H[..., i]) for X in (L, H) for j in range(n)])
+        low, high = points.copy(), points.copy()                 # one row per candidate u_i
+        for j in range(n):
+            if j == i:
+                continue
+            choices = np.stack([np.broadcast_to(L[..., j], points.shape), np.broadcast_to(H[..., j], points.shape),
+                                np.clip(points, L[..., j], H[..., j])])
+            term = (T[..., i, j] * choices - envy[i] / (n - 1) * np.maximum(choices - points, 0)
+                    - guilt[i] / (n - 1) * np.maximum(points - choices, 0))
+            low, high = low + term.min(axis=0), high + term.max(axis=0)
+        lo[..., i], hi[..., i] = low.min(axis=0), high.max(axis=0)
+    return lo, hi
 
 
 def _named(game: Game, v) -> dict[str, float]:
@@ -116,12 +163,13 @@ def _named(game: Game, v) -> dict[str, float]:
 
 
 def trait_equilibria(game: Game, theta: Theta = 0.0, rules: Sequence[dict] | None = None,
-                     max_support_size: int = 14) -> dict:
+                     max_support_size: int = 14, envy: float | Sequence[float] = 0.0,
+                     guilt: float | Sequence[float] = 0.0) -> dict:
     """Nash equilibria of the trait-adjusted game, each with the material ``payoffs``
     players receive and the ``adjusted_payoffs`` they act on. Mixed equilibria are
     included for 2-player games small enough after strict elimination; otherwise
     ``mixed_note`` says why they are missing."""
-    adj = with_traits(game, theta, rules)
+    adj = with_traits(game, theta, rules, envy, guilt)
     out: dict = {"pure_nash": [{"profile": list(game.profile_label(p)), "payoffs": _named(game, game.U[p]),
                                 "adjusted_payoffs": _named(game, adj.U[p])} for p in pure_nash(adj)]}
     eqs = nash_2p(adj, max_support_size) if game.n == 2 else None
@@ -166,34 +214,50 @@ def _segments(entries: list[dict], low: float, high: float):
                         for a, b in zip(cuts, cuts[1:])]
 
 
-def trait_sweep(game: Game, low: float = -1.0, high: float = 1.0, theta: Theta = 0.0,
+def trait_sweep(game: Game, low: float | None = None, high: float = 1.0, theta: Theta = 0.0,
                 vary: Sequence[str | int] | None = None, toward: Sequence[str | int] | None = None,
-                rules: Sequence[dict] | None = None) -> dict:
+                rules: Sequence[dict] | None = None, envy: float | Sequence[float] = 0.0,
+                guilt: float | Sequence[float] = 0.0, what: str = "theta") -> dict:
     """How the prediction changes as a trait moves from ``low`` to ``high``.
 
-    The moving value t replaces theta_ij for every i in ``vary`` and j in ``toward``
-    (default: all players). Other entries stay at ``theta``, and ``rules`` always win.
+    ``what`` moves: "theta" (from -1 unless ``low`` is given), "envy" or "guilt" (from 0).
+    The moving value t replaces that trait for every player in ``vary`` (default: all) and,
+    for theta, towards every player in ``toward`` (default: all). Everything else stays at
+    ``theta``, ``envy`` and ``guilt``, and ``rules`` always win for theta.
 
     v is linear in t, so each pure profile is an equilibrium on one interval of t, found
     exactly rather than on a grid. Returns those ``equilibria`` intervals, the intervals on
     which a strategy is strictly ``dominant``, the ``thresholds`` where either changes, and
     the ``segments`` between thresholds. Mixed equilibria are not tracked; use
     ``trait_equilibria`` at a given theta."""
+    if what not in ("theta", "envy", "guilt"):
+        raise ValueError(f"what must be theta, envy or guilt, got {what!r}")
+    if what != "theta" and toward is not None:
+        raise ValueError("'toward' is only for theta: envy and guilt compare with everybody")
+    low = (-1.0 if what == "theta" else 0.0) if low is None else low
     if not (np.isfinite(low) and np.isfinite(high) and low < high):
         raise ValueError(f"need finite low < high, got {low}, {high}")
     n = game.n
     I = range(n) if vary is None else [_index(game.players, p, "player") for p in vary]
     J = range(n) if toward is None else [_index(game.players, p, "player") for p in toward]
     T, fixed = _theta_tensor(game, theta, rules)
+    level = {"envy": _per_player(game, envy, "envy"), "guilt": _per_player(game, guilt, "guilt")}
+    unequal = dict(zip(("envy", "guilt"), _inequality(game.U)))
     moving = np.zeros((n, n), bool)
     moving[np.ix_(list(I), list(J))] = True
     np.fill_diagonal(moving, False)
     if not moving.any():
         raise ValueError("nothing to vary: 'vary' and 'toward' name no pair of different players")
-    M = moving & ~fixed
     # v(t) = B + t * C
-    B = Game(game.U + np.einsum("...ij,...j->...i", np.where(M, 0.0, T), game.U))
-    C = Game(np.einsum("...ij,...j->...i", M.astype(float), game.U))
+    if what == "theta":
+        M = moving & ~fixed
+        rest, slope = np.where(M, 0.0, T), np.einsum("...ij,...j->...i", M.astype(float), game.U)
+    else:
+        chosen = moving.any(axis=1)
+        level[what][chosen] = 0.0
+        rest, slope = T, np.where(chosen, -unequal[what], 0.0)
+    B = Game(game.U + np.einsum("...ij,...j->...i", rest, game.U) - sum(level[k] * unequal[k] for k in level))
+    C = Game(slope)
     tol = 1e-9 * max(1.0, float(np.abs(B.U).max()), float(np.abs(C.U).max()))
 
     g0 = np.concatenate([gains_joint(B, i) for i in range(n)])      # (all deviations, *shape)
@@ -220,5 +284,5 @@ def trait_sweep(game: Game, low: float = -1.0, high: float = 1.0, theta: Theta =
     segments = [{"from": a, "to": b, "pure_nash": [e["profile"] for e in inside if "profile" in e],
                  "dominant": {e["player"]: e["strategy"] for e in inside if "strategy" in e}}
                 for a, b, inside in segments]
-    return {"low": float(low), "high": float(high), "thresholds": thresholds,
+    return {"what": what, "low": float(low), "high": float(high), "thresholds": thresholds,
             "segments": segments, "equilibria": equilibria, "dominant": dominant}
