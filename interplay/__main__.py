@@ -2,6 +2,7 @@
         interplay eliminate GAME.json [--strict]       (all weak-elimination end states, or IESDS)
         interplay tradeoff GAME.json --alpha 0.7 [--over CE|CCE|nash|pure] [--frontier]
         interplay bargain GAME.json [--rule nash|kalai_smorodinsky|egalitarian] [--over CE|CCE|hull]
+        interplay traits GAME.json --theta 0.5 [--rules JSON] [--sweep LOW HIGH [--vary 0]]
         interplay demo NAME | list
         interplay random 3 3 [--seed 1]
 GAME.json may be a GameSpec, a compact {"payoffs": ...} object, or a bare payoff tensor.
@@ -19,6 +20,7 @@ from .dominance import elimination_graph, iterated_elimination
 from .game import Game
 from .spec import SpecError, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
+from .traits import trait_equilibria, trait_sweep
 
 
 def _default(o):
@@ -75,6 +77,15 @@ def main(argv=None):
     b.add_argument("--players", type=int, nargs=2, default=[0, 1], metavar=("A", "B"))
     b.add_argument("--weights", type=float, nargs="+", help="one per player; overrides --alpha")
     b.add_argument("--disagreement", type=float, nargs="+", help="one payoff per player (default: maxmin)")
+    c = sub.add_parser("traits", help="players who care about each other's payoffs")
+    c.add_argument("path")
+    c.add_argument("--theta", type=float, nargs="+", default=[0.0], help="one number, or one per player")
+    c.add_argument("--rules", type=json.loads, metavar="JSON",
+                   help='exceptions, e.g. \'[{"player": 0, "when": {"Col": "Defect"}, "theta": 0}]\'')
+    c.add_argument("--sweep", type=float, nargs=2, metavar=("LOW", "HIGH"),
+                   help="move theta over this range and report the thresholds")
+    c.add_argument("--vary", type=int, nargs="+", metavar="PLAYER",
+                   help="with --sweep: only move these players' theta (others keep --theta)")
     d = sub.add_parser("demo", help="analyze a library game ('list' to list them)")
     d.add_argument("name"); d.add_argument("--json", action="store_true")
     r = sub.add_parser("random", help="analyze a random game"); r.add_argument("shape", type=int, nargs="+")
@@ -106,6 +117,18 @@ def main(argv=None):
                                        args.weights, args.disagreement) if args.cmd == "bargain"
                    else pareto_frontier(game, args.players, args.over) if args.frontier
                    else pareto_tradeoff(game, args.alpha, args.players, args.over))
+        except ValueError as exc:
+            p.error(str(exc))
+        json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)
+        print()
+        return
+    if args.cmd == "traits":
+        theta = args.theta[0] if len(args.theta) == 1 else args.theta
+        try:
+            if args.rules is not None and not isinstance(args.rules, list):
+                raise ValueError("--rules must be a JSON list")
+            out = (trait_sweep(game, *args.sweep, theta=theta, vary=args.vary, rules=args.rules) if args.sweep
+                   else trait_equilibria(game, theta, args.rules))
         except ValueError as exc:
             p.error(str(exc))
         json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)

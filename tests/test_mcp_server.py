@@ -23,7 +23,7 @@ pytestmark = pytest.mark.anyio
 
 TOOLS = {"analyze_game", "check_strategy", "eliminate_dominated", "elimination_orders",
          "find_equilibria", "correlated_equilibrium", "pareto_tradeoff", "pareto_frontier",
-         "bargaining_solution", "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
+         "bargaining_solution", "apply_traits", "trait_sweep", "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
 GAME_TOOLS = sorted(TOOLS - {"list_library_games"})
 CAFE = json.load(open(os.path.join(ROOT, "examples", "price_war_spec.json")))
 
@@ -176,6 +176,20 @@ async def test_bargaining_via_mcp(client):
     assert "alpha" not in w and min(w["gains"].values()) > 0
 
 
+async def test_traits_via_mcp(client):
+    out = await ok(client, "trait_sweep", {"game": "prisoners_dilemma"})
+    assert out["thresholds"] == pytest.approx([0.25, 2 / 3])
+    rule = {"player": "Row", "when": {"Col": "Defect"}, "theta": 0}
+    mirror = {"player": "Col", "when": {"Row": "Defect"}, "theta": 0}
+    out = await ok(client, "apply_traits", {"game": "prisoners_dilemma", "theta": 0.8, "rules": [rule, mirror]})
+    assert [e["profile"] for e in out["pure_nash"]] == [["Cooperate"] * 2, ["Defect"] * 2]
+    # the adjusted game feeds the other tools
+    again = await ok(client, "find_equilibria", {"game": out["adjusted_game"]})
+    assert again["pure_nash"] == [["Cooperate"] * 2, ["Defect"] * 2]
+    one = await ok(client, "trait_sweep", {"game": "prisoners_dilemma", "vary": ["Row"], "low": 0})
+    assert one["segments"][-1]["pure_nash"] == [["Cooperate", "Defect"]]
+
+
 async def test_cafe_sensitivity(client):
     out = await ok(client, "payoff_sensitivity", {"game": CAFE})
     assert out["has_intervals"] and len(out["questions"]) == 1 and "below 3" in out["questions"][0]
@@ -254,6 +268,13 @@ def _spec(**kw):
     ("pareto_tradeoff", {"game": _spec(scale="ordinal")}, "ordinal"),
     ("correlated_equilibrium", {"game": _spec(scale="ordinal")}, "ordinal"),
     ("bargaining_solution", {"game": _spec(scale="ordinal")}, "ordinal"),
+    ("apply_traits", {"game": _spec(scale="ordinal")}, "ordinal"),
+    ("trait_sweep", {"game": _spec(scale="ordinal")}, "ordinal"),
+    ("apply_traits", {"game": "chicken", "theta": [1, 2, 3]}, "theta must be"),
+    ("apply_traits", {"game": "chicken", "rules": [{"player": "Zed", "theta": 1}]}, "unknown player"),
+    ("apply_traits", {"game": "chicken", "rules": [{"player": 0, "theta": 1, "if": {}}]}, "validation error"),
+    ("trait_sweep", {"game": "chicken", "low": 1, "high": 0}, "low < high"),
+    ("trait_sweep", {"game": "chicken", "vary": [0], "toward": [0]}, "nothing to vary"),
     ("bargaining_solution", {"game": "chicken", "rule": "coin_flip"}, "validation error"),
     ("bargaining_solution", {"game": "chicken", "disagreement": [99, 99]}, "disagreement"),
     ("bargaining_solution", {"game": "chicken", "disagreement": [1]}, "2 finite numbers"),

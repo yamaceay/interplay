@@ -18,7 +18,7 @@ from importlib import resources
 from typing import Annotated, Any, Literal
 
 import numpy as np
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -33,6 +33,7 @@ from .bargaining import bargaining_solution
 from .sensitivity import elicitation_targets, questions, robust_vs_nominal
 from .spec import SpecError, game_to_spec, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
+from .traits import trait_equilibria, trait_sweep, with_traits
 
 # ------------------------------------------------------------------ limits
 MAX_PLAYERS = 6
@@ -50,6 +51,24 @@ GameArg = Annotated[
 ]
 PlayerArg = Annotated[str | int, Field(description="Player name, or 0-based index.")]
 
+
+class TraitRule(BaseModel):
+    """Overrides a trait in some outcomes; later rules win."""
+    model_config = ConfigDict(extra="forbid")
+    player: str | int = Field(description="Whose trait this is (name or index).")
+    theta: float = Field(allow_inf_nan=False, description="The trait value while the rule applies.")
+    toward: str | int | None = Field(None, description="Towards which player; default everyone else.")
+    when: dict[str, str | int] = Field(default_factory=dict, description="Outcomes it applies to, as "
+                                       "{player: strategy}, e.g. {\"Col\": \"Defect\"}; default always.")
+
+
+ThetaArg = Annotated[
+    float | list[float] | list[list[float]],
+    Field(description="How much players value others' payoffs: > 0 cooperative, 0 selfish, < 0 spiteful. "
+                      "One number for everyone, one per player, or a matrix theta[i][j] = i's concern for j."),
+]
+RulesArg = Annotated[list[TraitRule] | None, Field(max_length=100, description="Situation-dependent exceptions to theta.")]
+
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True,
                             openWorldHint=False)
 
@@ -58,7 +77,7 @@ mcp = MCPServer(
     instructions=(
         "Solvers for finite normal-form games: dominance with certificates, iterated "
         "elimination (all orders), Nash / correlated equilibria, Pareto trade-offs, bargaining, "
-        "payoff-uncertainty sensitivity and learning dynamics. Pass games as GameSpec "
+        "cooperative/spiteful traits, payoff-uncertainty sensitivity and learning dynamics. Pass games as GameSpec "
         "objects; payoffs may be [low, high] intervals. Results carry certificates "
         "(dominating mixtures, belief witnesses, equilibrium gaps) that can be checked."
     ),
@@ -222,15 +241,13 @@ def find_equilibria(game: GameArg) -> dict[str, Any]:
     g, ordinal = _game(game)
     out: dict[str, Any] = {"pure_nash": [list(g.profile_label(p)) for p in E.pure_nash(g)]}
     if g.n == 2 and not ordinal:
-        red = D.iterated_elimination(g, "strict", "mixed").game
-        if sum(red.shape) > MAX_SUPPORT_ENUM:
-            out["mixed_nash_note"] = (f"reduced game {red.shape} too large for support enumeration "
+        found = E.nash_2p(g, MAX_SUPPORT_ENUM)
+        if found is None:
+            out["mixed_nash_note"] = ("game left after strict elimination is too large for support enumeration "
                                       f"(limit m1+m2 <= {MAX_SUPPORT_ENUM})")
         else:
             eqs = []
-            for xr, yr in E.support_enumeration(red):
-                x, y = np.zeros(g.shape[0]), np.zeros(g.shape[1])
-                x[red.survivors[0]], y[red.survivors[1]] = xr, yr
+            for x, y in found:
                 eqs.append({g.players[0]: {g.label(0, a): float(x[a]) for a in np.flatnonzero(x > 1e-9)},
                             g.players[1]: {g.label(1, b): float(y[b]) for b in np.flatnonzero(y > 1e-9)},
                             "payoffs": dict(zip(g.players, g.expected_payoffs([x, y]).tolist())),
@@ -324,6 +341,50 @@ def bargaining_solution_tool(
     a, b = _player(g, player_a), _player(g, player_b)
     try:
         return _jsonable(bargaining_solution(g, rule, alpha, (a, b), over, weights, disagreement))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+
+
+def _rules(rules: list[TraitRule] | None) -> list[dict]:
+    return [r.model_dump() for r in rules or []]
+
+
+@mcp.tool(annotations=READ_ONLY)
+def apply_traits(game: GameArg, theta: ThetaArg = 0.0, rules: RulesArg = None) -> dict[str, Any]:
+    """Model cooperative, selfish or spiteful players: each maximises own payoff +
+    theta * others' payoffs. Returns the Nash equilibria with both the material
+    `payoffs` players receive and the `adjusted_payoffs` they act on, plus
+    `adjusted_game`, a GameSpec to pass to any other tool. `rules` make the trait
+    depend on the outcome. Assumes payoffs are comparable between players."""
+    g, ordinal = _game(game)
+    _no_ordinal(ordinal, "applying traits")
+    try:
+        out = trait_equilibria(g, theta, _rules(rules), max_support_size=MAX_SUPPORT_ENUM)
+        out["adjusted_game"] = game_to_spec(with_traits(g, theta, _rules(rules)))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+    return _jsonable(out)
+
+
+@mcp.tool(name="trait_sweep", annotations=READ_ONLY)
+def trait_sweep_tool(
+    game: GameArg,
+    low: Annotated[float, Field(ge=-100, le=100)] = -1.0,
+    high: Annotated[float, Field(ge=-100, le=100)] = 1.0,
+    vary: Annotated[list[str | int] | None, Field(description="Players whose trait moves; default all")] = None,
+    toward: Annotated[list[str | int] | None, Field(description="Towards which players it moves; default all")] = None,
+    theta: ThetaArg = 0.0,
+    rules: RulesArg = None,
+) -> dict[str, Any]:
+    """At which level of cooperativeness does behaviour change? Moves the trait from
+    low to high and returns the exact thresholds, and between them the pure Nash
+    equilibria and strictly dominant strategies. Traits not in vary/toward stay at
+    `theta`; `rules` always win. Payoffs shown are material. Mixed equilibria are
+    not tracked: use apply_traits at a given theta."""
+    g, ordinal = _game(game)
+    _no_ordinal(ordinal, "a trait sweep")
+    try:
+        return _jsonable(trait_sweep(g, low, high, theta, vary, toward, _rules(rules)))
     except ValueError as e:
         raise ToolError(str(e)) from None
 
