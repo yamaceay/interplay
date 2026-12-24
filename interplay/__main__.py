@@ -3,6 +3,7 @@
         interplay tradeoff GAME.json --alpha 0.7 [--over CE|CCE|nash|pure] [--frontier]
         interplay bargain GAME.json [--rule nash|kalai_smorodinsky|egalitarian] [--over CE|CCE|hull]
         interplay traits GAME.json --theta 0.5 [--rules JSON] [--sweep LOW HIGH [--vary 0]]
+        interplay beliefs GAME.json --types JSON [--sweep TYPE [--vary 0]]
         interplay demo NAME | list
         interplay random 3 3 [--seed 1]
 GAME.json may be a GameSpec, a compact {"payoffs": ...} object, or a bare payoff tensor.
@@ -16,6 +17,7 @@ import numpy as np
 from . import library
 from .analyze import analyze, to_markdown
 from .bargaining import RULES, SETS, bargaining_solution
+from .bayesian import bayes_nash, belief_sweep, unknown_traits
 from .dominance import elimination_graph, iterated_elimination
 from .game import Game
 from .spec import SpecError, load_game
@@ -86,6 +88,13 @@ def main(argv=None):
                    help="move theta over this range and report the thresholds")
     c.add_argument("--vary", type=int, nargs="+", metavar="PLAYER",
                    help="with --sweep: only move these players' theta (others keep --theta)")
+    u = sub.add_parser("beliefs", help="players who don't know each other's traits")
+    u.add_argument("path")
+    u.add_argument("--types", type=json.loads, metavar="JSON", required=True,
+                   help='e.g. \'[{"name": "kind", "theta": 0.8, "prob": 0.3}, '
+                        '{"name": "selfish", "theta": 0, "prob": 0.7}]\', or one such list per player')
+    u.add_argument("--sweep", metavar="TYPE", help="move this type's probability from 0 to 1 and report the thresholds")
+    u.add_argument("--vary", type=int, nargs="+", metavar="PLAYER", help="with --sweep: only these players' probability")
     d = sub.add_parser("demo", help="analyze a library game ('list' to list them)")
     d.add_argument("name"); d.add_argument("--json", action="store_true")
     r = sub.add_parser("random", help="analyze a random game"); r.add_argument("shape", type=int, nargs="+")
@@ -129,6 +138,15 @@ def main(argv=None):
                 raise ValueError("--rules must be a JSON list")
             out = (trait_sweep(game, *args.sweep, theta=theta, vary=args.vary, rules=args.rules) if args.sweep
                    else trait_equilibria(game, theta, args.rules))
+        except ValueError as exc:
+            p.error(str(exc))
+        json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)
+        print()
+        return
+    if args.cmd == "beliefs":
+        try:
+            bg = unknown_traits(game, args.types)
+            out = belief_sweep(bg, args.sweep, args.vary) if args.sweep else bayes_nash(bg)
         except ValueError as exc:
             p.error(str(exc))
         json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)

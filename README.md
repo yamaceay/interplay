@@ -13,6 +13,7 @@ margin, the belief that makes a strategy a best response, the equilibrium gap.
 | **Pareto trade-offs** | `pareto_tradeoff(game, alpha)`: the outcome that favours player a (α→1) or player b (α→0) and stays on the Pareto frontier, over CE, CCE, Nash or pure profiles; plus the exact frontier |
 | **Bargaining** | `bargaining_solution(game, rule, alpha)`: asymmetric Nash, Kalai–Smorodinsky or egalitarian split of the gains over a disagreement point, over CE, CCE or all lotteries (`hull`), with an optimality certificate for the Nash rule |
 | **Traits** | cooperative, selfish or spiteful players: each values own payoff + θ × others' payoffs, with θ per pair and per situation; `trait_sweep` finds the exact θ where behaviour changes |
+| **Unknown traits** | players know their own trait but only the odds of the others': Bayes–Nash equilibria by type, and `belief_sweep` for the exact probability at which behaviour changes; correlated types supported |
 | **Payoff uncertainty** | payoffs as `[low, high]` intervals: which conclusions are robust, and the few payoffs worth pinning down to settle the rest |
 | **Learning dynamics** | regret matching (→ CCE), swap regret (→ CE), fictitious play, replicator, logit QRE |
 | **MCP server** | all of the above as read-only tools for any MCP client |
@@ -38,6 +39,8 @@ interplay tradeoff examples/price_war_spec.json --alpha 0.8 --over CE
 interplay tradeoff examples/price_war_spec.json --frontier --over CE
 interplay bargain examples/price_war_spec.json --rule nash --alpha 0.6 --over hull
 interplay traits examples/price_war_spec.json --sweep -1 1   # at which θ does behaviour change?
+interplay beliefs examples/price_war_spec.json \
+  --types '[{"name": "kind", "theta": 0.5}, {"name": "selfish", "theta": 0}]'
 ```
 
 ## Python
@@ -70,6 +73,18 @@ ip.analyze(ip.with_traits(pd, 0.8, rules))    # an ordinary Game: every solver w
 θ > 0 is cooperative, 0 selfish, < 0 spiteful. It weighs one player's payoffs against another's,
 so payoffs must be in comparable units.
 
+If traits are private, each player acts on the odds:
+
+```python
+def types(other):
+    return [{"name": "fair", "theta": 0.8, "prob": 0.5, "rules": [{"when": {other: "Defect"}, "theta": 0}]},
+            {"name": "selfish", "theta": 0, "prob": 0.5}]
+
+bg = ip.unknown_traits(pd, [types("Col"), types("Row")])
+ip.belief_sweep(bg, "fair")["thresholds"]     # [0.714]: below 5/7, even fair players defect
+ip.bayes_nash(bg)["pure"]                     # what each type does, and what it expects
+```
+
 ## Game formats
 
 A **GameSpec** (`interplay/game_spec.schema.json`) names everything:
@@ -94,7 +109,8 @@ claude mcp add interplay -- "$(which interplay-mcp)"   # register with Claude Co
 
 Tools: `analyze_game`, `check_strategy`, `eliminate_dominated`, `elimination_orders`,
 `find_equilibria`, `correlated_equilibrium`, `pareto_tradeoff`, `pareto_frontier`,
-`bargaining_solution`, `apply_traits`, `trait_sweep`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
+`bargaining_solution`, `apply_traits`, `trait_sweep`, `unknown_traits`,
+`belief_sweep`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
 Resources: `interplay://schema/game-spec`, `interplay://library/{name}`.
 Every tool takes `game` as a GameSpec, a compact tensor, or a library game name.
 

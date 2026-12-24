@@ -154,6 +154,18 @@ def _interval(c0: np.ndarray, c1: np.ndarray, lo: float, hi: float, tol: float, 
     return float(lo) + 0.0, float(max(lo, hi)) + 0.0
 
 
+def _segments(entries: list[dict], low: float, high: float):
+    """Split [low, high] wherever an entry's from/to interval starts or ends:
+    (thresholds, [(from, to, entries that hold in between)])."""
+    cuts = [low]
+    for x in sorted(e[k] for e in entries for k in ("from", "to")):
+        if x > cuts[-1] + 1e-9 and x < high - 1e-9:
+            cuts.append(x)
+    cuts = [float(x) for x in cuts + [high]]
+    return cuts[1:-1], [(a, b, [e for e in entries if e["from"] <= (a + b) / 2 <= e["to"]])
+                        for a, b in zip(cuts, cuts[1:])]
+
+
 def trait_sweep(game: Game, low: float = -1.0, high: float = 1.0, theta: Theta = 0.0,
                 vary: Sequence[str | int] | None = None, toward: Sequence[str | int] | None = None,
                 rules: Sequence[dict] | None = None) -> dict:
@@ -204,17 +216,9 @@ def trait_sweep(game: Game, low: float = -1.0, high: float = 1.0, theta: Theta =
                 dominant.append({"player": game.players[i], "strategy": game.label(i, a),
                                  "from": iv[0], "to": iv[1]})
 
-    cuts = [low]
-    for x in sorted(e[k] for e in equilibria + dominant for k in ("from", "to")):
-        if x > cuts[-1] + 1e-9 and x < high - 1e-9:
-            cuts.append(x)
-    cuts.append(high)
-    segments = []
-    for a, b in zip(cuts, cuts[1:]):
-        mid = (a + b) / 2
-        inside = lambda e: e["from"] <= mid <= e["to"]
-        segments.append({"from": float(a), "to": float(b),
-                         "pure_nash": [e["profile"] for e in equilibria if inside(e)],
-                         "dominant": {e["player"]: e["strategy"] for e in dominant if inside(e)}})
-    return {"low": float(low), "high": float(high), "thresholds": [float(x) for x in cuts[1:-1]],
+    thresholds, segments = _segments(equilibria + dominant, low, high)
+    segments = [{"from": a, "to": b, "pure_nash": [e["profile"] for e in inside if "profile" in e],
+                 "dominant": {e["player"]: e["strategy"] for e in inside if "strategy" in e}}
+                for a, b, inside in segments]
+    return {"low": float(low), "high": float(high), "thresholds": thresholds,
             "segments": segments, "equilibria": equilibria, "dominant": dominant}
