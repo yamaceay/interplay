@@ -1,8 +1,8 @@
 name: website
-# rebuilt from the package on every push to main; published only if it works in a real browser
+# rebuilt from the package on every push to master; published only if it works in a real browser
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -25,7 +25,7 @@ jobs:
           path: _site
   deploy:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       pages: write
