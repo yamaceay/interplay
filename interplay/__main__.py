@@ -5,6 +5,7 @@
         interplay traits GAME.json --theta 0.5 [--rules JSON] [--sweep LOW HIGH [--vary 0]]
         interplay beliefs GAME.json --types JSON [--sweep TYPE [--vary 0]]
         interplay repeat GAME.json [--target S1 S2 [--strategies tit_for_tat [--delta 0.9]]]
+        interplay reply GAME.json --against 1 --target S1 S2 --delta 0.9 [--history JSON]
         interplay demo NAME | list
         interplay random 3 3 [--seed 1]
 GAME.json may be a GameSpec, a compact {"payoffs": ...} object, or a bare payoff tensor.
@@ -22,6 +23,7 @@ from .bayesian import bayes_nash, belief_sweep, unknown_traits
 from .dominance import elimination_graph, iterated_elimination
 from .game import Game
 from .repeated import STRATEGIES, critical_discount, patience_sweep, repeated_strategies
+from .reply import best_reply
 from .spec import SpecError, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
 from .traits import trait_equilibria, trait_sweep
@@ -104,6 +106,17 @@ def main(argv=None):
     q.add_argument("--delta", type=float, help="with --strategies: test one patience level instead of sweeping")
     q.add_argument("--punishment", nargs="+", metavar="S", help="default: the only pure Nash equilibrium")
     q.add_argument("--punish-rounds", type=int, help="grim_trigger: forgive after this many rounds")
+    w = sub.add_parser("reply", help="best move against someone whose strategy you can only guess")
+    w.add_argument("path")
+    w.add_argument("--against", type=int, default=1, metavar="PLAYER", help="index of the opponent (default 1)")
+    w.add_argument("--target", nargs="+", metavar="S", required=True, help="profile their strategies aim at")
+    w.add_argument("--delta", type=float, required=True, help="your patience, from 0 to below 1")
+    w.add_argument("--history", type=json.loads, default=[], metavar="JSON",
+                   help='profiles played so far, e.g. \'[["Defect", "Cooperate"]]\'')
+    w.add_argument("--candidates", nargs="+", choices=STRATEGIES, default=STRATEGIES)
+    w.add_argument("--prior", type=float, nargs="+", help="one probability per candidate")
+    w.add_argument("--punishment", nargs="+", metavar="S", help="default: the only pure Nash equilibrium")
+    w.add_argument("--noise", type=float, default=0.05, help="chance that a past move was a slip")
     d = sub.add_parser("demo", help="analyze a library game ('list' to list them)")
     d.add_argument("name"); d.add_argument("--json", action="store_true")
     r = sub.add_parser("random", help="analyze a random game"); r.add_argument("shape", type=int, nargs="+")
@@ -174,6 +187,17 @@ def main(argv=None):
                 out = (patience_sweep(game, names, args.target, args.punishment, args.punish_rounds)
                        if args.delta is None else
                        repeated_strategies(game, names, args.target, args.delta, args.punishment, args.punish_rounds))
+        except ValueError as exc:
+            p.error(str(exc))
+        json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)
+        print()
+        return
+    if args.cmd == "reply":
+        try:
+            if not isinstance(args.history, list):
+                raise ValueError("--history must be a JSON list of profiles")
+            out = best_reply(game, args.against, args.history, args.target, args.delta, args.candidates,
+                             args.prior, args.punishment, args.noise)
         except ValueError as exc:
             p.error(str(exc))
         json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)

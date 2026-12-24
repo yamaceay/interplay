@@ -26,7 +26,7 @@ TOOLS = {"analyze_game", "check_strategy", "eliminate_dominated", "elimination_o
          "find_equilibria", "correlated_equilibrium", "pareto_tradeoff", "pareto_frontier",
          "bargaining_solution", "apply_traits", "trait_sweep",
          "unknown_traits", "belief_sweep", "repeated_game", "repeated_strategies",
-         "learn_strategy", "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
+         "learn_strategy", "best_reply", "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
 GAME_TOOLS = sorted(TOOLS - {"list_library_games"})
 KINDS = [{"name": "kind", "theta": 0.8}, {"name": "selfish", "theta": 0}]
 CAFE = json.load(open(os.path.join(ROOT, "examples", "price_war_spec.json")))
@@ -110,6 +110,12 @@ async def test_every_tool_on_every_library_game(client, tool, name):
     if tool == "learn_strategy":
         zeros = [0] * lib.ALL[name]().n
         args |= {"player": 0, "target": zeros, "punishment": zeros, "history": [zeros, zeros]}
+    if tool == "best_reply":
+        zeros = [0] * lib.ALL[name]().n
+        args |= {"player": 0, "target": zeros, "punishment": zeros, "history": [zeros], "delta": 0.9}
+        if len(zeros) != 2:
+            assert "2-player" in await err(client, tool, args)
+            return
     if tool == "belief_sweep":
         args |= {"type": "kind"} | ({"vary": [0]} if name == "three_player_public_goods" else {})
     await ok(client, tool, args)
@@ -236,6 +242,13 @@ async def test_repeated_via_mcp(client):
     assert out["beliefs"]["tit_for_tat"] == pytest.approx(0.9)
 
 
+async def test_best_reply_via_mcp(client):
+    out = await ok(client, "best_reply", {"game": "prisoners_dilemma", "player": "Col", "delta": 0.9, "history": [],
+                                          "target": ["Cooperate"] * 2, "prior": [0.9, 0.1],
+                                          "candidates": ["tit_for_tat", "always_target"]})
+    assert out["best_move"] == "Defect" and out["is_test"] and out["value"] == pytest.approx(3.119)
+
+
 async def test_cafe_sensitivity(client):
     out = await ok(client, "payoff_sensitivity", {"game": CAFE})
     assert out["has_intervals"] and len(out["questions"]) == 1 and "below 3" in out["questions"][0]
@@ -330,6 +343,8 @@ def _spec(**kw):
     ("repeated_game", {"game": "chicken", "profile": ["Swerve"]}, "one strategy per player"),
     ("repeated_game", {"game": "chicken", "payoffs": [1]}, "2 finite numbers"),
     ("repeated_strategies", {"game": "chicken", "target": [0, 0]}, "punishment"),
+    ("best_reply", {"game": _spec(scale="ordinal"), "player": 0, "target": [0, 0], "delta": 0.5, "history": []}, "ordinal"),
+    ("best_reply", {"game": "prisoners_dilemma", "player": 0, "target": [0, 0], "delta": 1, "history": []}, "less than 1"),
     ("learn_strategy", {"game": "prisoners_dilemma", "player": 0, "target": [0, 0], "history": [[1, 0]],
                         "candidates": ["always_target"], "noise": 0}, "no candidate explains"),
     ("repeated_strategies", {"game": "prisoners_dilemma", "target": [0, 0], "delta": 1}, "less than 1"),
