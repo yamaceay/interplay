@@ -14,6 +14,7 @@ margin, the belief that makes a strategy a best response, the equilibrium gap.
 | **Bargaining** | `bargaining_solution(game, rule, alpha)`: asymmetric Nash, Kalai–Smorodinsky or egalitarian split of the gains over a disagreement point, over CE, CCE or all lotteries (`hull`), with an optimality certificate for the Nash rule |
 | **Traits** | cooperative, selfish or spiteful players: each values own payoff + θ × others' payoffs, with θ per pair and per situation; `trait_sweep` finds the exact θ where behaviour changes |
 | **Unknown traits** | players know their own trait but only the odds of the others': Bayes–Nash equilibria by type, and `belief_sweep` for the exact probability at which behaviour changes; correlated types supported |
+| **Repeated games** | how patient players must be to sustain a profile (`critical_discount`), whether tit-for-tat, grim trigger etc. are equilibria with credible threats, folk-theorem checks, and `learn_strategy`: which strategy is the other player using? |
 | **Payoff uncertainty** | payoffs as `[low, high]` intervals: which conclusions are robust, and the few payoffs worth pinning down to settle the rest |
 | **Learning dynamics** | regret matching (→ CCE), swap regret (→ CE), fictitious play, replicator, logit QRE |
 | **MCP server** | all of the above as read-only tools for any MCP client |
@@ -41,6 +42,8 @@ interplay bargain examples/price_war_spec.json --rule nash --alpha 0.6 --over hu
 interplay traits examples/price_war_spec.json --sweep -1 1   # at which θ does behaviour change?
 interplay beliefs examples/price_war_spec.json \
   --types '[{"name": "kind", "theta": 0.5}, {"name": "selfish", "theta": 0}]'
+interplay repeat examples/price_war_spec.json --target Premium Premium
+interplay repeat examples/price_war_spec.json --target Premium Premium --strategies tit_for_tat
 ```
 
 ## Python
@@ -85,6 +88,27 @@ ip.belief_sweep(bg, "fair")["thresholds"]     # [0.714]: below 5/7, even fair pl
 ip.bayes_nash(bg)["pure"]                     # what each type does, and what it expects
 ```
 
+### Playing again and again
+
+```python
+coop = ["Cooperate", "Cooperate"]
+ip.critical_discount(pd, coop)[0]["sufficient"]                     # 0.5: how patient they must be
+ip.patience_sweep(pd, "tit_for_tat", coop)["thresholds"]            # [0.667]
+ip.repeated_strategies(pd, "tit_for_tat", coop, delta=0.8)          # nash, but not subgame_perfect
+
+history = [["Cooperate", "Cooperate"], ["Defect", "Cooperate"], ["Cooperate", "Defect"], coop]
+ip.learn_strategy(pd, "Col", history, coop)["beliefs"]              # 86% tit-for-tat
+```
+
+With the companion package [bayesq](https://github.com/yamaceay/bayes) (Python 3.12+), the same belief
+can be explained round by round:
+
+```python
+from bayesq import BayesNet
+spec, evidence = ip.strategy_network(pd, "Col", history, coop)
+print(BayesNet(spec).explain("Strategy=tit_for_tat", evidence))
+```
+
 ## Game formats
 
 A **GameSpec** (`interplay/game_spec.schema.json`) names everything:
@@ -110,7 +134,7 @@ claude mcp add interplay -- "$(which interplay-mcp)"   # register with Claude Co
 Tools: `analyze_game`, `check_strategy`, `eliminate_dominated`, `elimination_orders`,
 `find_equilibria`, `correlated_equilibrium`, `pareto_tradeoff`, `pareto_frontier`,
 `bargaining_solution`, `apply_traits`, `trait_sweep`, `unknown_traits`,
-`belief_sweep`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
+`belief_sweep`, `repeated_game`, `repeated_strategies`, `learn_strategy`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
 Resources: `interplay://schema/game-spec`, `interplay://library/{name}`.
 Every tool takes `game` as a GameSpec, a compact tensor, or a library game name.
 

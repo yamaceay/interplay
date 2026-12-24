@@ -16,6 +16,8 @@ from .tradeoff import pareto_tradeoff, pareto_frontier
 from .bargaining import bargaining_solution
 from .traits import with_traits, trait_equilibria, trait_sweep
 from .bayesian import BayesianGame, unknown_traits, bayes_nash, belief_sweep, normal_form
+from .repeated import (critical_discount, folk_theorem, patience_sweep, repeated_strategies,
+                       learn_strategy, strategy_network)
 from .spec import load_game, spec_to_game, game_to_spec, SpecError
 from .analyze import analyze, to_markdown
 from . import library

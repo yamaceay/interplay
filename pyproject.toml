@@ -14,7 +14,7 @@ dependencies = ["numpy>=1.24", "scipy>=1.10"]
 [project.optional-dependencies]
 # the MCP server needs Python >= 3.11 (mcp 2.x)
 mcp = ["mcp>=2.4,<3"]
-dev = ["pytest>=8", "anyio>=4", "mcp>=2.4,<3"]
+dev = ["pytest>=8", "anyio>=4", "mcp>=2.4,<3", "bayesq>=0.3,<0.4; python_version >= '3.12'"]
 
 [project.scripts]
 interplay = "interplay.__main__:main"
