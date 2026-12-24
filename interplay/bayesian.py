@@ -23,7 +23,7 @@ import numpy as np
 
 from .deviation import lp
 from .game import Game
-from .traits import _index, _interval, _named, _segments, with_traits
+from .traits import _felt, _guilt_note, _index, _interval, _named, _segments
 
 MAX_PLAN_PROFILES = 20_000
 MAX_SUPPORT_PAIRS = 2_500
@@ -43,6 +43,7 @@ class BayesianGame:
     material: np.ndarray | None = None
     U_low: np.ndarray | None = None
     U_high: np.ndarray | None = None
+    note: str | None = None
 
     def __post_init__(self):
         self.U, self.prior = np.asarray(self.U, float), np.asarray(self.prior, float)
@@ -117,7 +118,7 @@ def unknown_traits(game: Game, types: Sequence, prior: Any = None) -> BayesianGa
         raise ValueError(f"too many type combinations: {size:.0f} payoffs, the limit is {MAX_PAYOFFS}")
     U = np.empty((*shape, *game.shape, n))
     bounds = [np.empty_like(U), np.empty_like(U)] if game.has_intervals else [None, None]
-    margins = []
+    margins, strongest = [], np.zeros(n)
     for i, ts in enumerate(types):
         for k, t in enumerate(ts):
             where = f"type {k} of {game.players[i]}"
@@ -141,7 +142,8 @@ def unknown_traits(game: Game, types: Sequence, prior: Any = None) -> BayesianGa
                 if isinstance(x, bool) or not isinstance(x, (int, float)) or not np.isfinite(x):
                     raise ValueError(f"{where}: {key} must be a finite number, got {x!r}")
                 dislikes[key] = x
-            felt = with_traits(game, T, rules, **dislikes)
+            felt = _felt(game, T, rules, **dislikes)
+            strongest[i] = max(strongest[i], dislikes["guilt"])
             U[(*at, ..., i)] = felt.U[..., i]
             if game.has_intervals:
                 bounds[0][(*at, ..., i)], bounds[1][(*at, ..., i)] = felt.U_low[..., i], felt.U_high[..., i]
@@ -158,7 +160,7 @@ def unknown_traits(game: Game, types: Sequence, prior: Any = None) -> BayesianGa
         prior = _product(margins)
     prior = _array(prior, "prior")
     return BayesianGame(U, prior, list(game.players), [[str(t["name"]) for t in ts] for ts in types],
-                        [list(s) for s in game.strategies], np.broadcast_to(game.U, U.shape), *bounds)
+                        [list(s) for s in game.strategies], np.broadcast_to(game.U, U.shape), *bounds, _guilt_note(game, strongest))
 
 
 def _array(x: Any, what: str) -> np.ndarray:
@@ -331,6 +333,8 @@ def bayes_nash(bg: BayesianGame) -> dict:
     ok = np.all(_plan_gains(bg, plans, W) <= 1e-9 * scale, axis=0)
     out: dict = {"pure": [_describe(bg, [np.eye(m)[p[s]] for m, p, s in zip(bg.shape, plans, prof)], W)
                           for prof in np.argwhere(ok)]}
+    if bg.note:
+        out["note"] = bg.note
     if bg.U_low is not None:
         safe = np.all(_plan_gains(bg, plans, W, worst_case=True) <= 1e-9 * scale, axis=0)
         for entry, prof in zip(out["pure"], np.argwhere(ok)):
@@ -411,4 +415,4 @@ def belief_sweep(bg: BayesianGame, type_name: str, vary: Sequence[str | int] | N
     return {"type": type_name, "vary": [bg.players[i] for i in who], "low": float(low), "high": float(high),
             "thresholds": thresholds,
             "segments": [{"from": a, "to": b, "pure": [e["plan"] for e in inside]} for a, b, inside in segments],
-            "equilibria": equilibria}
+            "equilibria": equilibria, **({"note": bg.note} if bg.note else {})}

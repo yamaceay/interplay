@@ -114,7 +114,7 @@ ip.repeated_strategies(pd, "tit_for_tat", coop, delta=0.8)          # nash, but 
 
 history = [["Cooperate", "Cooperate"], ["Defect", "Cooperate"], ["Cooperate", "Defect"], coop]
 ip.learn_strategy(pd, "Col", history, coop)["beliefs"]              # 86% tit-for-tat
-ip.learn_strategy(pd, "Col", history, coop)["fit"]                  # none_fit: True if no candidate explains the moves
+ip.learn_strategy(pd, "Col", history, coop)["fit"]                  # none_fit: True if random play explains the moves better
 ```
 
 Knowing who you probably face, what should you play?

@@ -106,6 +106,7 @@ function felt(box, g, r) {
   put(box, el("p", { class: "verdict" }, ps.length ? `Stable: ${ps.map((e) => both(e.profile)).join("; ")}.` : "No stable outcome without randomness."),
     el("p", { class: "detail" }, ps.length ? ps.map((e) => `${g.players[0]} gets ${num(e.payoffs[g.players[0]])}, ${g.players[1]} gets ${num(e.payoffs[g.players[1]])}`).join("; ") + "." : "Each keeps second-guessing the other."),
     matrixView(g, r.adjusted),
+    r.note && el("p", { class: "hint" }, "Guilt of 1 or more is unusual: these people would rather destroy their lead than keep it."),
     el("p", { class: "hint" }, "Numbers: what people really get. Underlined: what they prefer, given how they feel about it."));
 }
 

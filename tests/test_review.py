@@ -30,23 +30,27 @@ def test_random_play_fits_nothing():
     coin = lambda history, rng: int(rng.integers(2))
     fits = [ip.learn_strategy(PD, 1, play(coin, 30, s), [C, C]) for s in range(200)]
     assert max(max(f["beliefs"].values()) for f in fits) > 0.99           # why fit is needed
-    assert np.mean([f["fit"]["none_fit"] for f in fits]) > 0.98
+    assert np.mean([f["fit"]["none_fit"] for f in fits]) > 0.85
     # so does a rule that is not random but is not a candidate either
     alternates = play(lambda history, rng: len(history) % 2, 30, 0)
     assert ip.learn_strategy(PD, 1, alternates, [C, C])["fit"]["none_fit"]
 
 
 @pytest.mark.parametrize("name", STRATEGIES)
-def test_real_candidates_are_rarely_rejected(name):
+@pytest.mark.parametrize("rate, alarms", [(0.05, 0.01), (0.10, 0.02), (0.15, 0.05)])
+def test_real_candidates_are_rarely_rejected(name, rate, alarms):
+    """``noise`` stays at its default of 5%, whatever the true slip rate."""
     m = ip.repeated.machine(PD, 1, name, (C, C), (D, D))
 
     def slips(history, rng):
         q = 0
         for a, b in history:
             q = int(m.step[q, 2 * a + b])
-        return int(m.play[q]) ^ int(rng.random() < 0.05)
+        return int(m.play[q]) ^ int(rng.random() < rate)
     fits = [ip.learn_strategy(PD, 1, play(slips, 30, s), [C, C])["fit"] for s in range(150)]
-    assert np.mean([f["none_fit"] for f in fits]) <= 0.06
+    assert np.mean([f["none_fit"] for f in fits]) <= alarms
+    if name == "tit_for_tat":
+        assert np.mean([f["slip_rate"] for f in fits]) == pytest.approx(rate, abs=0.03)
 
 
 def test_fit_by_hand():
@@ -54,8 +58,12 @@ def test_fit_by_hand():
     # two or more slips in ten rounds at 10%: 1 - 0.9^10 - 10 * 0.1 * 0.9^9
     assert (fit["misses"], fit["rounds"], fit["none_fit"]) == (2, 10, False)
     assert fit["p_value"] == pytest.approx(1 - 0.9 ** 10 - 0.9 ** 9)
+    # ten coin flips against two misses averaged over slip rates s with density 9 (1 - s)^8
+    s = (np.arange(200_000) + 0.5) / 200_000
+    marginal = np.mean(s ** 2 * (1 - s) ** 8 * 9 * (1 - s) ** 8)
+    assert fit["random_play"] == pytest.approx(2 ** -10 / (2 ** -10 + marginal)) and fit["slip_rate"] == 0.2
     empty = ip.learn_strategy(PD, 1, [], [C, C])["fit"]
-    assert empty["p_value"] == 1 and not empty["none_fit"]
+    assert empty["p_value"] == 1 and empty["random_play"] == pytest.approx(0.5) and not empty["none_fit"]
     exact = ip.learn_strategy(PD, 1, [[D, C], [C, D]], [C, C], noise=0)["fit"]
     assert exact["strategy"] in ("grim_trigger", "tit_for_tat") and exact["p_value"] == 1
 
