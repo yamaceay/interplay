@@ -30,6 +30,7 @@ from . import equilibria as E
 from . import library
 from .analyze import analyze, to_markdown
 from .bargaining import bargaining_solution
+from .bayesian import bayes_nash, belief_sweep, unknown_traits
 from .sensitivity import elicitation_targets, questions, robust_vs_nominal
 from .spec import SpecError, game_to_spec, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
@@ -42,6 +43,7 @@ MAX_STRATEGIES = 64       # per player
 MAX_SUPPORT_ENUM = 16     # m1 + m2 for mixed Nash enumeration
 MAX_GRAPH_STATES = 20000
 MAX_ITERS = 50000
+MAX_TYPES = 6              # per player
 
 GameArg = Annotated[
     dict[str, Any] | list[Any] | str,
@@ -62,6 +64,28 @@ class TraitRule(BaseModel):
                                        "{player: strategy}, e.g. {\"Col\": \"Defect\"}; default always.")
 
 
+class TypeRule(BaseModel):
+    """Overrides this type's trait in some outcomes; later rules win."""
+    model_config = ConfigDict(extra="forbid")
+    theta: float = Field(allow_inf_nan=False)
+    toward: str | int | None = Field(None, description="Towards which player; default everyone else.")
+    when: dict[str, str | int] = Field(default_factory=dict, description="{player: strategy}; default always.")
+
+
+class TraitType(BaseModel):
+    """One possible private trait of a player."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, description="e.g. \"cooperative\"")
+    theta: float | list[float] = Field(description="Concern for others' payoffs: > 0 cooperative, 0 selfish, "
+                                       "< 0 spiteful. One number, or one per player.")
+    prob: float | None = Field(None, ge=0, le=1, description="Probability; omit for all types = equally likely.")
+    rules: list[TypeRule] = Field(default_factory=list, max_length=100)
+
+
+TypesArg = Annotated[
+    list[TraitType] | list[list[TraitType]],
+    Field(max_length=MAX_TYPES, description="Possible traits: one list of types shared by all players, or one list per player."),
+]
 ThetaArg = Annotated[
     float | list[float] | list[list[float]],
     Field(description="How much players value others' payoffs: > 0 cooperative, 0 selfish, < 0 spiteful. "
@@ -77,7 +101,7 @@ mcp = MCPServer(
     instructions=(
         "Solvers for finite normal-form games: dominance with certificates, iterated "
         "elimination (all orders), Nash / correlated equilibria, Pareto trade-offs, bargaining, "
-        "cooperative/spiteful traits, payoff-uncertainty sensitivity and learning dynamics. Pass games as GameSpec "
+        "cooperative/spiteful traits (known or private), payoff-uncertainty sensitivity and learning dynamics. Pass games as GameSpec "
         "objects; payoffs may be [low, high] intervals. Results carry certificates "
         "(dominating mixtures, belief witnesses, equilibrium gaps) that can be checked."
     ),
@@ -385,6 +409,50 @@ def trait_sweep_tool(
     _no_ordinal(ordinal, "a trait sweep")
     try:
         return _jsonable(trait_sweep(g, low, high, theta, vary, toward, _rules(rules)))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+
+
+def _private(game, types, prior=None):
+    g, ordinal = _game(game)
+    _no_ordinal(ordinal, "applying traits")
+    if any(isinstance(t, list) and len(t) > MAX_TYPES for t in types):
+        raise ToolError(f"at most {MAX_TYPES} types per player supported")
+    plain = [[t.model_dump() for t in ts] if isinstance(ts, list) else ts.model_dump() for ts in types]
+    return unknown_traits(g, plain, prior)
+
+
+@mcp.tool(name="unknown_traits", annotations=READ_ONLY)
+def unknown_traits_tool(
+    game: GameArg, types: TypesArg,
+    prior: Annotated[list[Any] | None, Field(description="Optional joint probabilities, nested by player, for "
+                                             "correlated types; replaces each type's prob")] = None,
+) -> dict[str, Any]:
+    """Players know their own trait (cooperative, selfish, spiteful) but only the odds
+    of the others'. Returns the Bayes-Nash equilibria: what each type of each player
+    does, the material `payoff` it expects and the `adjusted_payoff` it acts on, and
+    `gap` (0 = exact). Mixed equilibria for 2 players only."""
+    try:
+        return _jsonable(bayes_nash(_private(game, types, prior)))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+
+
+@mcp.tool(name="belief_sweep", annotations=READ_ONLY)
+def belief_sweep_tool(
+    game: GameArg, types: TypesArg,
+    type: Annotated[str, Field(description="Name of the type whose probability moves")],
+    vary: Annotated[list[str | int] | None, Field(description="Players whose probability of that type moves; default all. "
+                                                  "With more than 2 players, name one")] = None,
+    low: Annotated[float, Field(ge=0, le=1)] = 0.0,
+    high: Annotated[float, Field(ge=0, le=1)] = 1.0,
+) -> dict[str, Any]:
+    """How sure must players be that the other is, say, cooperative before behaviour
+    changes? Moves the probability of one type and returns the exact thresholds and
+    the pure Bayes-Nash equilibria (each type's action) between them. Types must be
+    independent. Mixed equilibria are not tracked: use unknown_traits."""
+    try:
+        return _jsonable(belief_sweep(_private(game, types), type, vary, low, high))
     except ValueError as e:
         raise ToolError(str(e)) from None
 

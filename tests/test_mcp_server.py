@@ -15,6 +15,7 @@ mcp_pkg = pytest.importorskip("mcp")
 from mcp import Client, StdioServerParameters  # noqa: E402
 
 from interplay import library as lib  # noqa: E402
+from interplay.bayesian import MAX_PLAN_PROFILES  # noqa: E402
 from interplay.mcp_server import MAX_CELLS, mcp  # noqa: E402
 from interplay.spec import game_to_spec  # noqa: E402
 
@@ -23,8 +24,10 @@ pytestmark = pytest.mark.anyio
 
 TOOLS = {"analyze_game", "check_strategy", "eliminate_dominated", "elimination_orders",
          "find_equilibria", "correlated_equilibrium", "pareto_tradeoff", "pareto_frontier",
-         "bargaining_solution", "apply_traits", "trait_sweep", "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
+         "bargaining_solution", "apply_traits", "trait_sweep",
+         "unknown_traits", "belief_sweep", "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
 GAME_TOOLS = sorted(TOOLS - {"list_library_games"})
+KINDS = [{"name": "kind", "theta": 0.8}, {"name": "selfish", "theta": 0}]
 CAFE = json.load(open(os.path.join(ROOT, "examples", "price_war_spec.json")))
 
 
@@ -95,6 +98,13 @@ async def test_every_tool_on_every_library_game(client, tool, name):
         args |= {"player": 0, "strategy": 0}
     if tool == "simulate_dynamics":
         args |= {"iterations": 200}
+    if tool in ("unknown_traits", "belief_sweep"):
+        args |= {"types": KINDS}
+        if np.prod(np.array(lib.ALL[name]().shape, float) ** 2) > MAX_PLAN_PROFILES:
+            assert "too many pure plans" in await err(client, tool, args | ({"type": "kind"} if tool == "belief_sweep" else {}))
+            return
+    if tool == "belief_sweep":
+        args |= {"type": "kind"} | ({"vary": [0]} if name == "three_player_public_goods" else {})
     await ok(client, tool, args)
 
 
@@ -190,6 +200,19 @@ async def test_traits_via_mcp(client):
     assert one["segments"][-1]["pure_nash"] == [["Cooperate", "Defect"]]
 
 
+async def test_unknown_traits_via_mcp(client):
+    def types(me, other):
+        return [{"name": "fair", "theta": 0.8, "prob": 0.9, "rules": [{"when": {other: "Defect"}, "theta": 0}]},
+                {"name": "selfish", "theta": 0, "prob": 0.1}]
+    args = {"game": "prisoners_dilemma", "types": [types("Row", "Col"), types("Col", "Row")]}
+    out = await ok(client, "belief_sweep", args | {"type": "fair"})
+    assert out["thresholds"] == pytest.approx([5 / 7])
+    out = await ok(client, "unknown_traits", args)
+    assert len(out["pure"]) == 2 and all(e["gap"] < 1e-8 for e in out["pure"] + out["mixed"])
+    joint = await ok(client, "unknown_traits", args | {"prior": [[0.5, 0], [0, 0.5]]})
+    assert len(joint["pure"]) == 2
+
+
 async def test_cafe_sensitivity(client):
     out = await ok(client, "payoff_sensitivity", {"game": CAFE})
     assert out["has_intervals"] and len(out["questions"]) == 1 and "below 3" in out["questions"][0]
@@ -274,6 +297,13 @@ def _spec(**kw):
     ("apply_traits", {"game": "chicken", "rules": [{"player": "Zed", "theta": 1}]}, "unknown player"),
     ("apply_traits", {"game": "chicken", "rules": [{"player": 0, "theta": 1, "if": {}}]}, "validation error"),
     ("trait_sweep", {"game": "chicken", "low": 1, "high": 0}, "low < high"),
+    ("unknown_traits", {"game": _spec(scale="ordinal"), "types": KINDS}, "ordinal"),
+    ("unknown_traits", {"game": "chicken", "types": []}, "non-empty"),
+    ("unknown_traits", {"game": "chicken", "types": [{"name": "x"}]}, "validation error"),
+    ("unknown_traits", {"game": "chicken", "types": [{"name": "x", "theta": 0, "prob": 0.4}]}, "sum to 0.4"),
+    ("unknown_traits", {"game": "chicken", "types": KINDS, "prior": [[1, 2], [3]]}, "prior"),
+    ("belief_sweep", {"game": "chicken", "types": KINDS, "type": "rude"}, "no player has type"),
+    ("belief_sweep", {"game": "three_player_public_goods", "types": KINDS, "type": "kind"}, "one player"),
     ("trait_sweep", {"game": "chicken", "vary": [0], "toward": [0]}, "nothing to vary"),
     ("bargaining_solution", {"game": "chicken", "rule": "coin_flip"}, "validation error"),
     ("bargaining_solution", {"game": "chicken", "disagreement": [99, 99]}, "disagreement"),
