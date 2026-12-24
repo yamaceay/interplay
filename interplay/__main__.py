@@ -16,7 +16,7 @@ import sys
 
 import numpy as np
 
-from . import library
+from . import __version__, library
 from .analyze import analyze, to_markdown
 from .bargaining import RULES, SETS, bargaining_solution
 from .bayesian import bayes_nash, belief_sweep, unknown_traits
@@ -65,6 +65,7 @@ def _eliminate(game: Game, strict: bool):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="interplay", description="Game theory for finite normal-form games.")
+    p.add_argument("--version", action="version", version=f"interplay {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("analyze", help="full report"); a.add_argument("path")
     a.add_argument("--json", action="store_true")

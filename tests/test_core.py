@@ -200,3 +200,13 @@ def test_example_spec_end_to_end():
     rep = ip.analyze(g)
     assert rep["robust"]["robust_survivors"]["Café A"] == ["Match", "Discount"]
     assert len(rep["robust"]["questions"]) == 1 and "below 3" in rep["robust"]["questions"][0]
+
+
+def test_version_is_the_one_in_the_changelog(capsys):
+    from interplay.__main__ import main
+    with pytest.raises(SystemExit) as stop:
+        main(["--version"])
+    assert stop.value.code == 0 and capsys.readouterr().out.strip() == f"interplay {ip.__version__}"
+    with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
+        latest = next(line for line in f if line.startswith("## "))
+    assert latest.split()[1] == ip.__version__
