@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `fit` in `learn_strategy` and `best_reply` no longer assumes that slips happen exactly at the rate `noise`: a tit-for-tat player who slips more often was too easily reported as "none fit". `none_fit` now means that random play is a better explanation than every candidate at any plausible slip rate. New: `slip_rate` and `random_play`.
+- Guilt of 1 or more gives a warning, or a `note` in results: such players would rather destroy their lead than keep it.
+
 ## 0.4.0 (2026-12-24)
 
 ### New

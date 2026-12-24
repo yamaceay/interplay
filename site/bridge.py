@@ -15,6 +15,7 @@ import numpy as np
 import interplay as ip
 from interplay.output import plain
 from interplay.repeated import machine
+from interplay.traits import _felt
 
 MAX_CELLS = 36
 trusted = False              # set by build.py and the tests, which only run our own lessons
@@ -139,7 +140,7 @@ def fairness(game, what, other):
 def fairness_at(game, envy, guilt):
     g = _game(game)
     return {**ip.trait_equilibria(g, max_support_size=10, envy=envy, guilt=guilt),
-            "adjusted": _pack(ip.with_traits(g, envy=envy, guilt=guilt))}
+            "adjusted": _pack(_felt(g, 0, None, envy, guilt))}
 
 
 def _types(g, theta, grudge, q):

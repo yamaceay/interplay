@@ -100,7 +100,7 @@ def three_player_public_goods(endow: float = 1.0, mult: float = 1.8) -> Game:
 
 
 def ultimatum() -> Game:
-    """Split 10, take it or leave it. Selfish responders accept anything; envious ones turn down 8-2."""
+    """Split 10, take it or leave it. Envious responders turn down 8-2; from a selfish one, that threat is empty."""
     return Game.from_bimatrix([[5, 5], [8, 0]], [[5, 5], [2, 0]], players=["Proposer", "Responder"],
                               strategies=[["Fair", "Greedy"], ["Accept any", "Reject greedy"]])
 

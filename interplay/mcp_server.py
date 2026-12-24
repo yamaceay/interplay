@@ -38,7 +38,7 @@ from .reply import best_reply
 from .sensitivity import elicitation_targets, questions, robust_vs_nominal
 from .spec import SpecError, game_to_spec, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
-from .traits import trait_equilibria, trait_sweep, with_traits
+from .traits import _felt, trait_equilibria, trait_sweep
 
 # ------------------------------------------------------------------ limits
 MAX_PLAYERS = 6
@@ -83,7 +83,7 @@ class TraitType(BaseModel):
     theta: float | list[float] = Field(description="Concern for others' payoffs: > 0 cooperative, 0 selfish, "
                                        "< 0 spiteful. One number, or one per player.")
     envy: float = Field(0.0, allow_inf_nan=False, description="Dislike of getting less than others.")
-    guilt: float = Field(0.0, allow_inf_nan=False, description="Dislike of getting more than others.")
+    guilt: float = Field(0.0, allow_inf_nan=False, description="Dislike of getting more than others; realistic below 1.")
     prob: float | None = Field(None, ge=0, le=1, description="Probability; omit for all types = equally likely.")
     rules: list[TypeRule] = Field(default_factory=list, max_length=100)
 
@@ -100,7 +100,7 @@ ThetaArg = Annotated[
 EnvyArg = Annotated[float | list[float], Field(description="Dislike of getting less than the others (inequality aversion), "
                                                "usually 0 to 2. One number, or one per player.")]
 GuiltArg = Annotated[float | list[float], Field(description="Dislike of getting more than the others (inequality aversion), "
-                                                "usually 0 to 1. One number, or one per player.")]
+                                                "0 to below 1. One number, or one per player.")]
 RulesArg = Annotated[list[TraitRule] | None, Field(max_length=100, description="Situation-dependent exceptions to theta.")]
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True,
@@ -396,7 +396,7 @@ def apply_traits(game: GameArg, theta: ThetaArg = 0.0, rules: RulesArg = None,
     _no_ordinal(ordinal, "applying traits")
     try:
         out = trait_equilibria(g, theta, _rules(rules), MAX_SUPPORT_ENUM, envy, guilt)
-        out["adjusted_game"] = game_to_spec(with_traits(g, theta, _rules(rules), envy, guilt))
+        out["adjusted_game"] = game_to_spec(_felt(g, theta, _rules(rules), envy, guilt))
     except ValueError as e:
         raise ToolError(str(e)) from None
     return _jsonable(out)
@@ -537,7 +537,9 @@ def learn_strategy_tool(
     """Judging by past moves, is this player using tit-for-tat, grim trigger, or
     something else? Bayesian beliefs over the candidate strategies after every round,
     and a forecast of the player's next move. Beliefs only compare the candidates: check
-    `fit` first. If `none_fit` is true, no candidate explains the moves; say so."""
+    `fit` first. If `none_fit` is true, random play explains the moves better than any
+    candidate; say so. If a candidate fits but `slip_rate` is well above `noise`, try
+    again with a higher `noise`."""
     g, _ = _game(game)
     try:
         return _jsonable(learn_strategy(g, _player(g, player), history, target,

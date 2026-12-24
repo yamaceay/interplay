@@ -18,7 +18,9 @@ Players may also dislike unequal outcomes (Fehr and Schmidt, 1999):
 
 Kindness and guilt differ: a kind player gives to anybody, a guilty one only to those who
 have less. So kindness can make cooperation the only outcome, while guilt usually makes it
-possible but leaves mutual defection stable too, because nobody is ahead there.
+possible but leaves mutual defection stable too, because nobody is ahead there. Fehr and
+Schmidt assume 0 <= guilt < 1 and guilt <= envy. Guilt of 1 or more is allowed but odd: such
+a player would throw away a lead rather than keep it, and results carry a ``note`` about it.
 
 ``with_traits`` returns an ordinary Game, so every solver applies to it. Behaviour comes
 from v; what players actually receive is still u, so results report both.
@@ -29,6 +31,7 @@ compare levels, so for them the zero points must be comparable as well.
 """
 from __future__ import annotations
 
+import warnings
 from typing import Any, Sequence
 
 import numpy as np
@@ -108,6 +111,12 @@ def _per_player(game: Game, x: Any, what: str) -> np.ndarray:
     return np.broadcast_to(a, (game.n,)).copy()
 
 
+def _guilt_note(game: Game, guilt) -> str | None:
+    who = [p for p, g in zip(game.players, np.broadcast_to(guilt, (game.n,))) if g >= 1]
+    return (f"guilt of 1 or more ({', '.join(who)}): such players would rather destroy their own lead "
+            "than keep it; realistic values are below 1") if who else None
+
+
 def _inequality(U: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """(how far the others are ahead of i, how far i is ahead of them), averaged over them."""
     lead = U[..., :, None] - U[..., None, :]                    # [..., i, j] = u_i - u_j
@@ -124,7 +133,15 @@ def with_traits(game: Game, theta: Theta = 0.0, rules: Sequence[dict] | None = N
     diagonal is ignored). ``rules``: dicts with ``player``, ``theta``, and optionally
     ``toward`` (default: everyone else) and ``when`` ({player: strategy}, default: always).
     Later rules win and concern theta only. ``envy`` / ``guilt``: dislike of being behind /
-    ahead, one number or one per player. Interval payoffs become the exact range of v."""
+    ahead, one number or one per player; guilt of 1 or more gives a warning. Interval payoffs
+    become the exact range of v."""
+    note = _guilt_note(game, _per_player(game, guilt, "guilt"))
+    if note:
+        warnings.warn(note, stacklevel=2)
+    return _felt(game, theta, rules, envy, guilt)
+
+
+def _felt(game: Game, theta, rules, envy, guilt) -> Game:
     T, _ = _theta_tensor(game, theta, rules)
     envy, guilt = _per_player(game, envy, "envy"), _per_player(game, guilt, "guilt")
     behind, ahead = _inequality(game.U)
@@ -169,9 +186,12 @@ def trait_equilibria(game: Game, theta: Theta = 0.0, rules: Sequence[dict] | Non
     players receive and the ``adjusted_payoffs`` they act on. Mixed equilibria are
     included for 2-player games small enough after strict elimination; otherwise
     ``mixed_note`` says why they are missing."""
-    adj = with_traits(game, theta, rules, envy, guilt)
+    adj = _felt(game, theta, rules, envy, guilt)
     out: dict = {"pure_nash": [{"profile": list(game.profile_label(p)), "payoffs": _named(game, game.U[p]),
                                 "adjusted_payoffs": _named(game, adj.U[p])} for p in pure_nash(adj)]}
+    note = _guilt_note(game, guilt)
+    if note:
+        out["note"] = note
     eqs = nash_2p(adj, max_support_size) if game.n == 2 else None
     if eqs is None:
         out["mixed_note"] = ("mixed equilibria are only computed for 2 players" if game.n != 2 else
@@ -248,6 +268,10 @@ def trait_sweep(game: Game, low: float | None = None, high: float = 1.0, theta: 
     np.fill_diagonal(moving, False)
     if not moving.any():
         raise ValueError("nothing to vary: 'vary' and 'toward' name no pair of different players")
+    top = level["guilt"].copy()
+    if what == "guilt":
+        top[moving.any(axis=1)] = np.nextafter(high, low)            # high = 1 itself is only the end of the range
+    note = _guilt_note(game, top)
     # v(t) = B + t * C
     if what == "theta":
         M = moving & ~fixed
@@ -285,4 +309,5 @@ def trait_sweep(game: Game, low: float | None = None, high: float = 1.0, theta: 
                  "dominant": {e["player"]: e["strategy"] for e in inside if "strategy" in e}}
                 for a, b, inside in segments]
     return {"what": what, "low": float(low), "high": float(high), "thresholds": thresholds,
-            "segments": segments, "equilibria": equilibria, "dominant": dominant}
+            "segments": segments, "equilibria": equilibria, "dominant": dominant,
+            **({"note": note} if note else {})}

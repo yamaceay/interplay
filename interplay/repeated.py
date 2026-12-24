@@ -23,7 +23,7 @@ from typing import Any, Sequence
 
 import numpy as np
 from scipy.optimize import brentq
-from scipy.special import bdtrc
+from scipy.special import bdtrc, betaln, expit, logsumexp
 
 from .deviation import lp
 from .equilibria import maxmin, nash_2p, pure_nash
@@ -498,13 +498,21 @@ def learn_strategy(game: Game, player: str | int, history: Sequence[Sequence], t
     beliefs after each round, the forecast ``next_move``, and ``fit``.
 
     Beliefs only compare the candidates with each other: they add up to 1 even if the player
-    does something else entirely, such as moving at random. ``fit`` says whether to trust them.
-    It takes the candidate with the fewest ``misses`` (moves it did not predict) and gives
-    ``p_value``, the chance of at least that many slips if the player really used it. Below
-    5%, ``none_fit`` is True: ignore the beliefs. A few rounds can rarely rule everybody out."""
+    does something else entirely, such as moving at random. ``fit`` says whether to trust them:
+
+      * ``strategy``, ``misses``, ``slip_rate``: the candidate that failed to predict the fewest
+        moves, and how often it failed;
+      * ``random_play``: the probability that the player moves at random rather than using any
+        candidate, starting from even odds. The slip rate counts as unknown here (10% on
+        average, or ``noise`` if higher), so a clumsy player is not mistaken for a random one;
+      * ``none_fit``: ``random_play`` is above 80%. Ignore the beliefs;
+      * ``p_value``: the chance of at least that many misses if slips really happen at rate
+        ``noise``. If it is small although a candidate fits, raise ``noise`` towards ``slip_rate``.
+
+    A few rounds can rarely rule everybody out."""
     i, names, rounds, L, *_ = _likelihoods(game, player, history, target, candidates, punishment, noise)
     p = _prior(prior, names)
-    trace, possible = [], p > 0
+    trace, start = [], p
     for t, profile in enumerate(rounds):
         p = p * L[t][:, profile[i]]
         if p.sum() <= 0:
@@ -513,18 +521,24 @@ def learn_strategy(game: Game, player: str | int, history: Sequence[Sequence], t
         trace.append(dict(zip(names, p.tolist())))
     return {"player": game.players[i], "beliefs": dict(zip(names, p.tolist())), "trace": trace,
             "next_move": dict(zip(game.strategies[i], (p @ L[-1]).tolist())),
-            "fit": _fit(names, rounds, L, i, np.where(possible, p, -1.0), noise)}
+            "fit": _fit(names, rounds, L, i, start, p, noise)}
 
 
-def _fit(names, rounds, L, i, beliefs, noise) -> dict:
-    T = len(rounds)
-    hit = 1 - noise if L[0].shape[1] > 1 else 1.0                # how _likelihoods marks the prediction
+def _fit(names, rounds, L, i, prior, beliefs, noise) -> dict:
+    T, m = len(rounds), L[0].shape[1]
+    hit = 1 - noise if m > 1 else 1.0                            # how _likelihoods marks the prediction
     misses = np.array([sum(L[t][c, r[i]] != hit for t, r in enumerate(rounds)) for c in range(len(names))])
-    c = min(np.flatnonzero(beliefs >= 0), key=lambda c: (misses[c], -beliefs[c]))
+    use = np.flatnonzero(prior > 0)
+    c = min(use, key=lambda c: (misses[c], -beliefs[c]))
     k = int(misses[c])
-    chance = float(bdtrc(k - 1, T, noise)) if k else 1.0         # P(at least k slips in T rounds)
-    return {"strategy": names[c], "misses": k, "rounds": T, "expected_misses": float(noise * T),
-            "p_value": chance, "none_fit": bool(chance < 0.05)}
+    # Slip rate unknown: Beta(1, b) with mean 10%, or ``noise`` if that is higher
+    b = 1 / max(noise, 0.1) - 1
+    log_fit = logsumexp(betaln(1 + misses[use], b + T - misses[use]) - betaln(1, b)
+                        - misses[use] * np.log(max(m - 1, 1)), b=prior[use])
+    random_play = float(expit(-T * np.log(m) - log_fit)) if m > 1 else 0.5
+    return {"strategy": names[c], "misses": k, "rounds": T, "slip_rate": k / T if T else 0.0,
+            "expected_misses": float(noise * T), "p_value": float(bdtrc(k - 1, T, noise)) if k else 1.0,
+            "random_play": random_play, "none_fit": random_play > 0.8}
 
 
 def strategy_network(game: Game, player: str | int, history: Sequence[Sequence], target: Sequence,

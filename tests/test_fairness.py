@@ -142,3 +142,20 @@ def test_mcp_tools():
     assert np.allclose(felt.U, ip.with_traits(PD, guilt=0.5).U)
     types = [m.TraitType(name="guilty", theta=0, guilt=0.8), m.TraitType(name="selfish", theta=0)]
     assert m.belief_sweep_tool("prisoners_dilemma", types, "guilty")["thresholds"] == pytest.approx([1 / 3])
+
+
+# ----------------------------------------------------------- unrealistic guilt
+def test_guilt_of_one_or_more_is_pointed_out():
+    with pytest.warns(UserWarning, match="guilt of 1 or more .Row."):
+        ip.with_traits(PD, guilt=[1, 0.9])
+    assert "Row" in ip.trait_equilibria(PD, guilt=[1.2, 0])["note"]
+    assert "note" in ip.trait_sweep(PD, high=1.5, what="guilt") and "note" in ip.trait_sweep(PD, guilt=1)
+    bg = ip.unknown_traits(PD, [{"name": "martyr", "theta": 0, "guilt": 2}, {"name": "selfish", "theta": 0}])
+    assert "note" in ip.bayes_nash(bg) and "note" in ip.belief_sweep(bg, "martyr")
+
+
+def test_no_note_without_reason(recwarn):
+    ip.with_traits(PD, guilt=0.99, envy=3)
+    assert "note" not in ip.trait_equilibria(PD, guilt=0.5)
+    assert "note" not in ip.trait_sweep(PD, what="guilt") and "note" not in ip.trait_sweep(PD, what="envy", high=5)
+    assert not [w for w in recwarn if "guilt" in str(w.message)]
