@@ -20,9 +20,10 @@ from .repeated import (critical_discount, folk_theorem, patience_sweep, repeated
                        learn_strategy, strategy_network)
 from .reply import best_reply
 from .spec import load_game, spec_to_game, game_to_spec, SpecError
+from .tree import GameTree, empty_threats, load_tree, subgame_perfect, tree_sweep
 from .analyze import analyze, to_markdown
 from . import library
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [n for n in dir() if not n.startswith("_")]

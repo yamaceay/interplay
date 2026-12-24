@@ -6,9 +6,11 @@
         interplay beliefs GAME.json --types JSON [--sweep TYPE [--vary 0]]
         interplay repeat GAME.json [--target S1 S2 [--strategies tit_for_tat [--delta 0.9]]]
         interplay reply GAME.json --against 1 --target S1 S2 --delta 0.9 [--history JSON]
+        interplay tree TREE.json|NAME|list [--envy 0.5] [--sweep LOW HIGH --what envy] [--table]
         interplay demo NAME | list
         interplay random 3 3 [--seed 1]
 GAME.json may be a GameSpec, a compact {"payoffs": ...} object, or a bare payoff tensor.
+TREE.json has "players" and nested moves under "root"; see interplay/tree.py.
 """
 import argparse
 import json
@@ -25,9 +27,10 @@ from .game import Game
 from .output import plain
 from .repeated import STRATEGIES, critical_discount, patience_sweep, repeated_strategies
 from .reply import best_reply
-from .spec import SpecError, load_game
+from .spec import SpecError, game_to_spec, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
 from .traits import trait_equilibria, trait_sweep
+from .tree import _report, load_tree, tree_sweep
 
 
 def _print_json(out):
@@ -58,7 +61,7 @@ def _eliminate(game: Game, strict: bool):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="interplay", description="Game theory for finite normal-form games.")
+    p = argparse.ArgumentParser(prog="interplay", description="Game theory for finite games.")
     p.add_argument("--version", action="version", version=f"interplay {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("analyze", help="full report"); a.add_argument("path")
@@ -115,6 +118,14 @@ def main(argv=None):
     w.add_argument("--prior", type=float, nargs="+", help="one probability per candidate")
     w.add_argument("--punishment", nargs="+", metavar="S", help="default: the only pure Nash equilibrium")
     w.add_argument("--noise", type=float, default=0.05, help="chance that a past move was a slip")
+    x = sub.add_parser("tree", help="a game with an order of moves: which threats are real?")
+    x.add_argument("path", help="a file, or the name of a built-in tree ('list' to list them)")
+    for name, about in (("theta", "concern for the others"), ("envy", "dislike of being behind"), ("guilt", "dislike of being ahead")):
+        x.add_argument(f"--{name}", type=float, nargs="+", default=[0.0], help=f"{about}: one number, or one per player")
+    x.add_argument("--sweep", type=float, nargs=2, metavar=("LOW", "HIGH"), help="move a trait and report the thresholds")
+    x.add_argument("--what", choices=["theta", "envy", "guilt"], default="theta", help="with --sweep: which trait moves")
+    x.add_argument("--vary", type=int, nargs="+", metavar="PLAYER", help="with --sweep: only these players' trait")
+    x.add_argument("--table", action="store_true", help="print the payoff table instead, as a file for the other commands")
     d = sub.add_parser("demo", help="analyze a library game ('list' to list them)")
     d.add_argument("name"); d.add_argument("--json", action="store_true")
     r = sub.add_parser("random", help="analyze a random game"); r.add_argument("shape", type=int, nargs="+")
@@ -123,6 +134,24 @@ def main(argv=None):
 
     if args.cmd == "demo" and args.name == "list":
         print("\n".join(f"{k}: {(v.__doc__ or '').strip()}" for k, v in library.ALL.items()))
+        return
+    if args.cmd == "tree":
+        if args.path == "list":
+            print("\n".join(f"{k}: {(v.__doc__ or '').strip()}" for k, v in library.TREES.items()))
+            return
+        try:
+            if args.path in library.TREES:
+                tree = library.TREES[args.path]()
+            else:
+                with open(args.path) as f:
+                    tree = load_tree(json.load(f))
+            traits = {k: v[0] if len(v) == 1 else v for k, v in (("theta", args.theta), ("envy", args.envy), ("guilt", args.guilt))}
+            out = (tree_sweep(tree, args.what, *args.sweep, **traits, vary=args.vary) if args.sweep
+                   else game_to_spec(tree.with_traits(**traits).to_game()) if args.table
+                   else _report(tree.with_traits(**traits)))
+        except (OSError, ValueError) as exc:
+            p.error(str(exc))
+        _print_json(out)
         return
     try:
         if args.cmd == "demo":

@@ -31,7 +31,7 @@ MODULES = {                  # reference order and headings
     "game": "Games", "spec": "Game files", "dominance": "Dominance", "equilibria": "Equilibria",
     "tradeoff": "Pareto trade-offs", "bargaining": "Bargaining", "traits": "Traits", "bayesian": "Unknown traits",
     "repeated": "Repeated games", "reply": "Best reply", "sensitivity": "Uncertain payoffs",
-    "dynamics": "Learning dynamics", "analyze": "Full report"}
+    "tree": "Game trees", "dynamics": "Learning dynamics", "analyze": "Full report"}
 
 
 def lessons():
@@ -107,7 +107,7 @@ def reference():
             body.append(f'<h3 id="{n}"><code>{n}</code></h3><pre>{html.escape(n + sig)}</pre>{doc_html(doc)}')
     toc.append('<a href="#library">Built-in games</a>')
     rows = "".join(f"<tr><td><code>{n}</code></td><td>{html.escape((f.__doc__ or '').strip())}</td></tr>"
-                   for n, f in ip.library.ALL.items())
+                   for n, f in [*ip.library.ALL.items(), *((f.__name__, f) for f in ip.library.TREES.values())])
     body.append(f'<h2 id="library">Built-in games</h2><p>In <code>interplay.library</code>.</p><table><tr><th>Name</th><th>What it shows</th></tr>{rows}</table>')
 
     def source(name):
@@ -160,7 +160,7 @@ def build():
     write("index.html", "interplay: game theory you can check", "Solve games, see why, and find the point where "
           "behaviour changes. Runs in your browser.", page("index.html"), "home")
     write("experiments.html", "Experiments · interplay", "Move a slider and watch cooperation appear or collapse.",
-          page("experiments.html"), "experiments", ["runtime", "panels", "experiments"])
+          page("experiments.html"), "experiments", ["runtime", "panels", "tree", "experiments"])
     write("playground.html", "Playground · interplay", "Type in your own game and solve it in the browser.",
           page("playground.html"), "playground", ["runtime", "panels", "playground"])
     write("reference.html", "Reference · interplay", "Every function, command and MCP tool.", reference(), "reference")

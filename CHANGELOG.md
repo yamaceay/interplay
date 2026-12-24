@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-24)
+
+### New
+
+- **Game trees:** `load_tree` describes who moves when, with chance moves and hidden information. `subgame_perfect` finds the equilibria without empty threats, `empty_threats` says which threats nobody should believe and why, and `tree_sweep` finds the exact kindness, envy or guilt at which play changes. `GameTree.to_game()` gives the payoff table for all other solvers.
+- Built-in trees in `library.TREES`: ultimatum, market entry, centipede and one-card poker.
+- `interplay tree` on the command line, `solve_tree` and `tree_sweep` in the MCP server, and a lesson and an experiment on the website.
+
+### Changed
 
 - `fit` in `learn_strategy` and `best_reply` no longer assumes that slips happen exactly at the rate `noise`: a tit-for-tat player who slips more often was too easily reported as "none fit". `none_fit` now means that random play is a better explanation than every candidate at any plausible slip rate. New: `slip_rate` and `random_play`.
 - Guilt of 1 or more gives a warning, or a `note` in results: such players would rather destroy their lead than keep it.

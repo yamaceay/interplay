@@ -178,6 +178,17 @@ details table { font-size: 14px; }
 .plot .fallback { stroke: var(--muted); stroke-dasharray: 3 3; }
 .plot .deal { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
 
+.tree { display: block; }
+.legend .dot:not(:first-child) { margin-left: 14px; }
+.tree text { fill: var(--muted); font: 13px var(--sans); }
+.tree text.would { fill: var(--ink); font-weight: 600; }
+.tree text.pay { fill: var(--ink); font: 600 15px var(--sans); }
+.tree .move { fill: none; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; }
+.tree .move.would { stroke: var(--ink); stroke-width: 3; }
+.tree .unsure { stroke: var(--b); stroke-width: 2; stroke-dasharray: 4 4; }
+.tree .a { fill: var(--a); } .tree .b { fill: var(--b); } .tree .luck { fill: var(--muted); }
+.tree .reached { fill: var(--stable); stroke: var(--stable-line); }
+
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
 .tabs button { font: 500 14px var(--sans); padding: 7px 13px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
 .tabs button[aria-selected=true] { background: var(--panel); border-color: var(--line); color: var(--ink); font-weight: 600; }

@@ -77,7 +77,7 @@ envy from 0.00 to 0.33: [['Fair', 'Reject greedy'], ['Greedy', 'Accept any']]
 envy from 0.33 to 1.00: [['Fair', 'Reject greedy']]
 ```
 
-Above ⅓, turning down the greedy offer feels better than accepting it, so only the fair split is left. Below ⅓ the refusal can still show up as stable, but it's a bluff: faced with a real greedy offer, the responder would rather take the 2.
+Above ⅓, turning down the greedy offer feels better than accepting it, so only the fair split is left. Below ⅓ the refusal can still show up as stable, but it's a bluff: faced with a real greedy offer, the responder would rather take the 2. [Who moves first?](05b-who-moves-first.html) shows how to tell bluffs from real threats.
 
 Guilt helps in the Prisoner's Dilemma too, but not in the same way as kindness:
 

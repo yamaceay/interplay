@@ -59,7 +59,7 @@ async def main():
 
         async def experiments(name, phone=False):
             page = await visit("experiments.html", phone)
-            for part in ("#kindness .matrix", "#fairness .matrix", "#trust .facts", "#patience .verdict", "#split .plot", "#detective .bars"):
+            for part in ("#kindness .matrix", "#fairness .matrix", "#threats .tree", "#trust .facts", "#patience .verdict", "#split .plot", "#detective .bars"):
                 await page.wait_for_selector(part, timeout=SLOW)
             await page.locator("#kindness input[type=range]").fill("0.5")
             await page.wait_for_selector("#kindness .verdict:has-text('both Premium')")
@@ -67,6 +67,8 @@ async def main():
             await page.wait_for_selector("#fairness .band-head :text-is('Envy')")
             await page.locator("#fairness input[type=range]").fill("0.5")
             await page.wait_for_selector("#fairness .verdict:has-text('Stable: Fair / Reject greedy.')")
+            await page.locator("#threats input[type=range]").fill("0.5")
+            await page.wait_for_selector("#threats .verdict:has-text('It ends with: Fair → Accept.')")
             assert "71%" in await page.inner_text("#trust")
             await page.locator("#patience input[type=range]").fill("0.8")
             await page.wait_for_selector("#patience .verdict:has-text('threat is empty')")
