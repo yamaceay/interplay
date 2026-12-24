@@ -1,0 +1,44 @@
+<main class="page">
+  <section class="hero">
+    <div>
+      <h1>Your best move depends on theirs.</h1>
+      <p class="lead">Price wars, trust, deals, grudges: describe who can do what, and interplay works out what happens, why, and what would change it.</p>
+      <div class="buttons">
+        <a class="button primary" href="{{root}}experiments.html">Play with it</a>
+        <a class="button" href="{{root}}tutorials.html">Learn in six lessons</a>
+      </div>
+      <p class="install">Python 3.10+, numpy and scipy:<br><code>pip install git+https://github.com/yamaceay/interplay</code></p>
+    </div>
+    <figure class="hero-game" aria-label="A price war between two cafés. Both discounting is the only stable outcome.">
+      <table class="matrix">
+        <tr><td></td><th scope="col"><i class="dot b"></i>Ben: Premium</th><th scope="col">Discount</th></tr>
+        <tr><th scope="row"><i class="dot a"></i>Ada: Premium</th><td><div class="pair"><span class="pay a">6</span><span class="pay b">6</span></div></td><td><div class="pair"><span class="pay a">2</span><span class="pay b best">7</span></div></td></tr>
+        <tr><th scope="row">Discount</th><td><div class="pair"><span class="pay a best">7</span><span class="pay b">2</span></div></td><td class="stable"><div class="pair"><span class="pay a best">3</span><span class="pay b best">3</span></div></td></tr>
+      </table>
+      <figcaption>Underlined: the best answer to the other's choice. Where both are underlined, nobody wants to move. Here that's the outcome neither of them likes.</figcaption>
+    </figure>
+  </section>
+
+  <section class="band">
+    <h2>Pick a question</h2>
+    <div class="grid">
+      <a class="card" href="{{root}}experiments.html#kindness"><span class="tag">Kindness</span><h3>How much must people care to stop a price war?</h3><p>Slide from spiteful to kind and see the outcome flip.</p></a>
+      <a class="card" href="{{root}}experiments.html#trust"><span class="tag">Trust</span><h3>How sure must I be that you're fair?</h3><p>Fair people still defect if they doubt each other.</p></a>
+      <a class="card" href="{{root}}experiments.html#patience"><span class="tag">Patience</span><h3>Does tit-for-tat really work?</h3><p>It depends on how much tomorrow matters.</p></a>
+      <a class="card" href="{{root}}experiments.html#detective"><span class="tag">Detective</span><h3>Who am I playing against?</h3><p>Play a hidden opponent and unmask their strategy.</p></a>
+      <a class="card" href="{{root}}experiments.html#split"><span class="tag">Deals</span><h3>How do we split the gains?</h3><p>Three fairness rules, one picture.</p></a>
+      <a class="card" href="{{root}}playground.html"><span class="tag">Yours</span><h3>What about my own situation?</h3><p>Type in your own table and ask all of the above.</p></a>
+    </div>
+  </section>
+
+  <section class="band narrow">
+    <h2>Answers you can check</h2>
+    <p>Every conclusion comes with its proof: the better strategy and by how much, the belief that makes a choice sensible, the exact point where behaviour changes. The tests compare the solvers with brute-force search, hand-worked examples and, where they overlap, <a href="https://yamaceay.github.io/bayes/">bayesq</a>.</p>
+    <p>This site runs the package itself, in your browser. Nothing you type is sent anywhere.</p>
+  </section>
+
+  <section class="band narrow">
+    <h2>Scope</h2>
+    <p>interplay handles games with a short list of choices for each player, up to thousands of outcomes. It doesn't do games with turns and hidden cards (such as poker), continuous choices, or coalitions yet.</p>
+  </section>
+</main>
