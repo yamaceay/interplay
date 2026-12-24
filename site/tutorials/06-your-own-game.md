@@ -82,7 +82,7 @@ outcomes[1]: You has no strategy 'Invst'
 ## On your computer
 
 ```sh
-pip install git+https://github.com/yamaceay/interplay
+pip install interplay
 interplay analyze game.json                            # the full report
 interplay traits game.json --sweep -1 1                # kind or spiteful players
 interplay repeat game.json --target Wait Wait          # what if you meet again?
@@ -93,7 +93,7 @@ interplay repeat game.json --target Wait Wait          # what if you meet again?
 interplay has an MCP server, so an assistant such as Claude can solve games with real maths instead of guessing. It needs Python 3.11 or newer.
 
 ```sh
-pip install "interplay[mcp] @ git+https://github.com/yamaceay/interplay"
+pip install "interplay[mcp]"
 claude mcp add interplay -- interplay-mcp
 ```
 
