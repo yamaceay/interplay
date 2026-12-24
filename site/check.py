@@ -87,6 +87,8 @@ async def main():
             for tab, sign in (("Kindness", ".matrix"), ("Trust", ".facts"), ("Patience", ".verdict"), ("Split the gains", ".plot")):
                 await page.click(f"#tabs >> text={tab}")
                 await page.wait_for_selector(f"#panel .band-chart ~ * {sign}, #panel .band-chart ~ {sign}")
+                if tab == "Patience":
+                    await page.wait_for_selector("#panel :text('Only at exactly 0.25')")
                 await healthy(page, "playground-" + tab.split()[0].lower())
             for name in await page.eval_on_selector("#picker select", "s => [...s.options].map(o => o.value).filter(Boolean)"):
                 await page.select_option("#picker select", name)

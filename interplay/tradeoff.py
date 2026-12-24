@@ -23,7 +23,15 @@ each player can get inside the allowed set,
 followed by a second stage that maximises the sum of normalised payoffs while
 keeping the first-stage value. The second stage is what guarantees the result
 is Pareto-optimal (not just weakly) among the allowed outcomes, for every player,
-including players with zero weight. Weighted sums are deliberately not used:
+including players with zero weight.
+
+``alpha`` is relative to the set. Both ends of each player's scale (``ideal`` and
+``worst`` in the result) are the best and worst payoff inside ``over``, so one very bad
+equilibrium moves the answer, and alpha = 0.75 over "CE" and over "pure" are different
+compromises. Compare the payoffs, not the alphas. ``bargaining_solution`` measures gains
+from a fixed fallback point instead, which a bad outcome in the set cannot move.
+
+Weighted sums are deliberately not used:
 on a polytope they jump between vertices, and on finite sets they miss
 non-supported frontier points.
 """
@@ -203,7 +211,8 @@ def pareto_tradeoff(game: Game, alpha: float = 0.5, players: Sequence[int] = (0,
     """Pareto-optimal outcome in ``over`` that favours ``players[0]`` by ``alpha``.
 
     ``weights`` (one per player) overrides ``alpha``/``players`` for n-player
-    trade-offs. Returns payoffs, the ideal/worst payoff per player inside the set,
+    trade-offs. ``alpha`` is relative to ``over``: do not compare it across sets (see the
+    module notes). Returns payoffs, the ideal/worst payoff per player inside the set,
     the chosen outcome (joint distribution, profile or mixed profile), and
     ``pareto_gap`` (how much total payoff a Pareto improvement could add; ~0, and
     ``pareto_verified`` True, when the result is Pareto-optimal within the set up to

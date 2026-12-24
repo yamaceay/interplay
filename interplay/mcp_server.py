@@ -32,6 +32,7 @@ from . import library
 from .analyze import analyze, to_markdown
 from .bargaining import bargaining_solution
 from .bayesian import bayes_nash, belief_sweep, unknown_traits
+from .output import tidy
 from .repeated import STRATEGIES, critical_discount, folk_theorem, learn_strategy, patience_sweep, repeated_strategies
 from .reply import best_reply
 from .sensitivity import elicitation_targets, questions, robust_vs_nominal
@@ -131,7 +132,7 @@ def _jsonable(o: Any) -> Any:
             return None
         if math.isinf(f):
             return "inf" if f > 0 else "-inf"
-        return f + 0.0
+        return tidy(f)
     if isinstance(o, D.Reduction):
         return {"survivors": o.survivors, "solved": o.solved,
                 "rounds": [[_jsonable(c.to_dict()) for c in r] for r in o.rounds]}
@@ -500,8 +501,8 @@ def repeated_strategies_tool(
     delta: Annotated[float | None, Field(ge=0, lt=1, description="Patience (discount factor); omit to sweep it")] = None,
 ) -> dict[str, Any]:
     """Do tit-for-tat, grim trigger or similar strategies, aiming at `target`, form an
-    equilibrium of the repeated game? Without `delta`: the patience thresholds (a condition
-    that holds at one exact patience only is missed; pass that `delta` to check it). With it: path of play, average payoffs, `nash` (no gain from deviating),
+    equilibrium of the repeated game? Without `delta`: the exact patience
+    thresholds, and any `isolated` patience at which more holds than on either side. With it: path of play, average payoffs, `nash` (no gain from deviating),
     `subgame_perfect` (threats are credible too) and, if not credible, where."""
     g, ordinal = _game(game)
     _no_ordinal(ordinal, "discounting")
@@ -525,7 +526,8 @@ def learn_strategy_tool(
 ) -> dict[str, Any]:
     """Judging by past moves, is this player using tit-for-tat, grim trigger, or
     something else? Bayesian beliefs over the candidate strategies after every round,
-    and a forecast of the player's next move."""
+    and a forecast of the player's next move. Beliefs only compare the candidates: check
+    `fit` first. If `none_fit` is true, no candidate explains the moves; say so."""
     g, _ = _game(game)
     try:
         return _jsonable(learn_strategy(g, _player(g, player), history, target,
@@ -551,7 +553,8 @@ def best_reply_tool(
     can only guess from their past moves, and is it worth testing them? Returns the
     best move, the value of every move, what learning from play is worth, whether the
     best move is a test, and how the plan unfolds against each candidate. Assumes no
-    slips from now on."""
+    slips from now on. If `fit.none_fit` is true, no candidate explains their moves and
+    the advice should not be relied on."""
     g, ordinal = _game(game)
     _no_ordinal(ordinal, "discounting")
     try:
@@ -623,7 +626,7 @@ def list_library_games() -> dict[str, Any]:
 def get_game_spec(game: GameArg) -> dict[str, Any]:
     """Return a game (e.g. a library game) as a GameSpec, to inspect or edit it."""
     g, _ = _game(game)
-    return _jsonable(game_to_spec(g))
+    return game_to_spec(g)
 
 
 # --------------------------------------------------------------- resources

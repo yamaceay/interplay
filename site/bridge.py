@@ -7,14 +7,17 @@ import contextlib
 import io
 import json
 import pprint
+import sys
 import traceback
 
 import numpy as np
 
 import interplay as ip
+from interplay.output import plain
 from interplay.repeated import machine
 
 MAX_CELLS = 36
+trusted = False              # set by build.py and the tests, which only run our own lessons
 _session = {}
 
 
@@ -33,7 +36,7 @@ def _plain(o):
 def _reply(fn):
     def wrapper(*args):
         try:
-            return json.dumps({"ok": _plain(fn(*[json.loads(a) for a in args]))})
+            return json.dumps({"ok": _plain(plain(fn(*[json.loads(a) for a in args])))})
         except (ValueError, TypeError, KeyError, RuntimeError) as error:
             return json.dumps({"error": str(error)})
     wrapper.__name__ = fn.__name__
@@ -172,7 +175,12 @@ def advise(game, target, punishment, history, delta):
 # ------------------------------------------------------------------ code cells
 def run(code, fresh=False):
     """Run a tutorial cell in the shared session, notebook style: printed text, then the
-    value of a final expression. Returns {"output", "failed"} as JSON."""
+    value of a final expression. Returns {"output", "failed"} as JSON.
+
+    This executes arbitrary code. In the browser it can only touch the visitor's own page;
+    on a server it would hand over the machine, so it refuses to run anywhere else."""
+    if sys.platform != "emscripten" and not trusted:
+        raise RuntimeError("bridge.run executes arbitrary code and only works in the browser")
     if fresh or not _session:
         _session.clear()
         _session.update(__name__="__main__")

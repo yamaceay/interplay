@@ -34,13 +34,15 @@ MAX_PAYOFFS = 5_000_000
 class BayesianGame:
     """U has shape (T_1..T_n, m_1..m_n, n): payoffs by type profile, then action profile.
     ``material`` (same shape) optionally holds what players receive, when that differs
-    from the U they act on."""
+    from the U they act on. ``U_low`` / ``U_high`` (same shape) optionally bound U."""
     U: np.ndarray
     prior: np.ndarray
     players: list[str]
     types: list[list[str]]
     strategies: list[list[str]]
     material: np.ndarray | None = None
+    U_low: np.ndarray | None = None
+    U_high: np.ndarray | None = None
 
     def __post_init__(self):
         self.U, self.prior = np.asarray(self.U, float), np.asarray(self.prior, float)
@@ -51,6 +53,13 @@ class BayesianGame:
             raise ValueError(f"payoffs must have shape {(*T, *m, self.n)}, got {self.U.shape}")
         if not np.isfinite(self.U).all() or not np.isfinite(self.material).all():
             raise ValueError("payoffs must be finite")
+        if (self.U_low is None) != (self.U_high is None):
+            raise ValueError("give both U_low and U_high, or neither")
+        if self.U_low is not None:
+            self.U_low, self.U_high = np.asarray(self.U_low, float), np.asarray(self.U_high, float)
+            if self.U_low.shape != self.U.shape or self.U_high.shape != self.U.shape \
+                    or not np.all((self.U_low <= self.U + 1e-9) & (self.U <= self.U_high + 1e-9)):
+                raise ValueError("U_low <= U <= U_high must hold everywhere, in the same shape")
         for i, names in enumerate(self.types):
             if len(set(names)) != len(names):
                 raise ValueError(f"type names of {self.players[i]} must be unique, got {names}")
@@ -89,7 +98,11 @@ def unknown_traits(game: Game, types: Sequence, prior: Any = None) -> BayesianGa
       * ``prob``: its probability (give all or none; none = equally likely);
       * ``rules``: as in ``with_traits`` but without ``player`` (it is the type's owner).
     ``prior``: joint probabilities, shape (T_1..T_n), for correlated types; replaces
-    ``prob``. Interval payoffs are used at their midpoints."""
+    ``prob``.
+
+    With interval payoffs, equilibria are found at the midpoints, and ``bayes_nash`` and
+    ``belief_sweep`` say for each pure one whether it is ``robust``: still an equilibrium
+    for every payoff in the intervals."""
     n = game.n
     if not isinstance(types, (list, tuple)) or not types:
         raise ValueError("types must be a non-empty list")
@@ -102,6 +115,7 @@ def unknown_traits(game: Game, types: Sequence, prior: Any = None) -> BayesianGa
     if size > MAX_PAYOFFS:
         raise ValueError(f"too many type combinations: {size:.0f} payoffs, the limit is {MAX_PAYOFFS}")
     U = np.empty((*shape, *game.shape, n))
+    bounds = [np.empty_like(U), np.empty_like(U)] if game.has_intervals else [None, None]
     margins = []
     for i, ts in enumerate(types):
         for k, t in enumerate(ts):
@@ -120,7 +134,10 @@ def unknown_traits(game: Game, types: Sequence, prior: Any = None) -> BayesianGa
                 rules.append({**r, "player": i})
             at: list = [slice(None)] * n
             at[i] = k
-            U[(*at, ..., i)] = with_traits(game, T, rules).U[..., i]
+            felt = with_traits(game, T, rules)
+            U[(*at, ..., i)] = felt.U[..., i]
+            if game.has_intervals:
+                bounds[0][(*at, ..., i)], bounds[1][(*at, ..., i)] = felt.U_low[..., i], felt.U_high[..., i]
         given = [t.get("prob") for t in ts]
         if all(q is None for q in given):
             margins.append(np.full(len(ts), 1 / len(ts)))
@@ -134,7 +151,7 @@ def unknown_traits(game: Game, types: Sequence, prior: Any = None) -> BayesianGa
         prior = _product(margins)
     prior = _array(prior, "prior")
     return BayesianGame(U, prior, list(game.players), [[str(t["name"]) for t in ts] for ts in types],
-                        [list(s) for s in game.strategies], np.broadcast_to(game.U, U.shape))
+                        [list(s) for s in game.strategies], np.broadcast_to(game.U, U.shape), *bounds)
 
 
 def _array(x: Any, what: str) -> np.ndarray:
@@ -175,18 +192,26 @@ def _plans(bg: BayesianGame) -> list[np.ndarray]:
             for m, ts in zip(bg.shape, bg.types)]
 
 
-def _plan_gains(bg: BayesianGame, plans, W) -> np.ndarray:
+def _plan_gains(bg: BayesianGame, plans, W, worst_case: bool = False) -> np.ndarray:
     """Interim gain from every deviation (player, type, action) at every pure plan profile;
-    shape (deviations, *plan profiles). All <= 0 is a Bayes-Nash equilibrium."""
+    shape (deviations, *plan profiles). All <= 0 is a Bayes-Nash equilibrium.
+
+    ``worst_case``: the largest gain any payoffs in the intervals allow. A deviation compares
+    different cells of the payoff table, so its worst case pairs the deviation's upper bounds
+    with the plan's lower bounds, and this is exact, not just a bound."""
+    to, at = (bg.U_high, bg.U_low) if worst_case else (bg.U, bg.U)
     out = []
     for i in range(bg.n):
         for k in range(len(bg.types[i])):
-            Q = 0.0                             # player i's payoff by own action, others' plans
+            Q = P = 0.0                         # player i's payoff by own action, others' plans
             for t in zip(*np.nonzero(W[i][k])):
                 rows = [np.arange(bg.shape[j]) if j == i else plans[j][:, t[j]] for j in range(bg.n)]
-                Q = Q + W[i][k][t] * bg.U[t][..., i][np.ix_(*rows)]
-            now = np.take(Q, plans[i][:, k], axis=i)
-            out += [np.take(Q, [b], axis=i) - now for b in range(bg.shape[i])]
+                Q = Q + W[i][k][t] * to[t][..., i][np.ix_(*rows)]
+                P = P + W[i][k][t] * at[t][..., i][np.ix_(*rows)]
+            now = np.take(P, plans[i][:, k], axis=i)
+            for b in range(bg.shape[i]):
+                stays = (plans[i][:, k] == b).reshape([-1 if j == i else 1 for j in range(bg.n)])
+                out.append(np.where(stays, 0.0, np.take(Q, [b], axis=i) - now))
     return np.array(out)
 
 
@@ -291,12 +316,18 @@ def bayes_nash(bg: BayesianGame) -> dict:
 
     Each gives, per player and type, what it ``plays`` and its expected ``payoff`` given its
     belief; the prior-expected ``payoffs``; and ``gap``, the most any type could still gain
-    by deviating (0 = exact). ``adjusted_*`` are the payoffs players act on."""
+    by deviating (0 = exact). ``adjusted_*`` are the payoffs players act on. With interval
+    payoffs, each pure one also says whether it is ``robust``: an equilibrium for every
+    payoff in the intervals."""
     W, plans = _beliefs(bg), _plans(bg)
     scale = max(1.0, float(np.abs(bg.U).max()))
     ok = np.all(_plan_gains(bg, plans, W) <= 1e-9 * scale, axis=0)
     out: dict = {"pure": [_describe(bg, [np.eye(m)[p[s]] for m, p, s in zip(bg.shape, plans, prof)], W)
                           for prof in np.argwhere(ok)]}
+    if bg.U_low is not None:
+        safe = np.all(_plan_gains(bg, plans, W, worst_case=True) <= 1e-9 * scale, axis=0)
+        for entry, prof in zip(out["pure"], np.argwhere(ok)):
+            entry["robust"] = bool(safe[tuple(prof)])
     mixed = _mixed_2p(bg, W) if bg.n == 2 else None
     if mixed is None:
         out["mixed_note"] = ("mixed equilibria are only computed for 2 players" if bg.n != 2 else
@@ -314,7 +345,9 @@ def belief_sweep(bg: BayesianGame, type_name: str, vary: Sequence[str | int] | N
     The probability q of that type moves from ``low`` to ``high`` for each player in ``vary``
     (default: everyone who has it and at least one other type); their other types keep
     their relative odds. Returns the exact ``thresholds``, the pure Bayes-Nash equilibria
-    in each of the ``segments`` between them, and each equilibrium's interval of q.
+    in each of the ``segments`` between them, and each equilibrium's interval of q. With
+    interval payoffs, ``robust`` is the part of that interval in which the equilibrium
+    survives every payoff allowed, or None.
 
     Needs independent types, and at most one varying opponent per player: only then
     is the equilibrium condition linear in q. A type of probability 0 (at q = 0 or 1)
@@ -354,6 +387,9 @@ def belief_sweep(bg: BayesianGame, type_name: str, vary: Sequence[str | int] | N
     g0 = _plan_gains(bg, plans, beliefs_at(0.0))
     g1 = _plan_gains(bg, plans, beliefs_at(1.0)) - g0                   # linear in q
     tol = 1e-9 * max(1.0, float(np.abs(bg.U).max()))
+    if bg.U_low is not None:
+        r0 = _plan_gains(bg, plans, beliefs_at(0.0), worst_case=True)
+        r1 = _plan_gains(bg, plans, beliefs_at(1.0), worst_case=True) - r0
     equilibria = []
     for s in np.ndindex(*g0.shape[1:]):
         iv = _interval(g0[(slice(None), *s)], g1[(slice(None), *s)], low, high, tol, strict=False)
@@ -361,6 +397,9 @@ def belief_sweep(bg: BayesianGame, type_name: str, vary: Sequence[str | int] | N
             plan = {bg.players[i]: {name: bg.strategies[i][a] for name, a in zip(bg.types[i], plans[i][s[i]])}
                     for i in range(bg.n)}
             equilibria.append({"plan": plan, "from": iv[0], "to": iv[1]})
+            if bg.U_low is not None:
+                safe = _interval(r0[(slice(None), *s)], r1[(slice(None), *s)], low, high, tol, strict=False)
+                equilibria[-1]["robust"] = {"from": safe[0], "to": safe[1]} if safe else None
     thresholds, segments = _segments(equilibria, low, high)
     return {"type": type_name, "vary": [bg.players[i] for i in who], "low": float(low), "high": float(high),
             "thresholds": thresholds,

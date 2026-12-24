@@ -106,6 +106,7 @@ ip.repeated_strategies(pd, "tit_for_tat", coop, delta=0.8)          # nash, but 
 
 history = [["Cooperate", "Cooperate"], ["Defect", "Cooperate"], ["Cooperate", "Defect"], coop]
 ip.learn_strategy(pd, "Col", history, coop)["beliefs"]              # 86% tit-for-tat
+ip.learn_strategy(pd, "Col", history, coop)["fit"]                  # none_fit: True if no candidate explains the moves
 ```
 
 Knowing who you probably face, what should you play?
@@ -161,4 +162,13 @@ Every tool takes `game` as a GameSpec, a compact tensor, or a library game name.
 For player *i*, `D_i[a→b](s₋ᵢ) = u_i(b,s₋ᵢ) − u_i(a,s₋ᵢ)` is the gain from switching from *a* to *b*.
 Dominance, never-best-response, CE, CCE and Nash are all linear (Nash: bilinear) conditions
 on this one tensor, with different quantifiers. Regret-learning dynamics are the online version
-of the same conditions. See `interplay/deviation.py`.
+of the same conditions. The rest of the package changes the payoffs, not the idea:
+
+- **Traits** add θ × others' payoffs. The gains become `D + θ·D'`, linear in θ, so `trait_sweep` finds
+  exactly where a condition starts or stops holding.
+- **Private types** average the gains over beliefs, which is linear in a probability (`belief_sweep`).
+- **Repeated games** add what happens next: `(1−δ)·D` plus δ × the change in continuation value.
+  That is a polynomial condition in δ (`patience_sweep`).
+- **Interval payoffs** ask for the same conditions at the worst case of every gain.
+
+See `interplay/deviation.py`.

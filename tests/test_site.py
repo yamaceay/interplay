@@ -17,6 +17,11 @@ sys.path.insert(0, str(SITE))
 import bridge  # noqa: E402
 import build  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def our_own_code(monkeypatch):
+    monkeypatch.setattr(bridge, "trusted", True)
+
 CAFES = {"players": ["Ada", "Ben"], "strategies": [["Premium", "Discount"]] * 2,
          "payoffs": [[[6, 6], [2, 7]], [[7, 2], [3, 3]]]}
 PD = {"players": ["You", "Them"], "strategies": [["Cooperate", "Defect"]] * 2,
@@ -141,3 +146,9 @@ def test_build(tmp_path, monkeypatch):
             assert f'id="{name}"' in ref
     for name in json.loads((build.OUT / "interplay" / "files.json").read_text()):
         assert (build.OUT / "interplay" / name).read_bytes() == (SITE.parent / "interplay" / name).read_bytes()
+
+
+def test_code_only_runs_where_it_is_safe(monkeypatch):
+    monkeypatch.setattr(bridge, "trusted", False)
+    with pytest.raises(RuntimeError, match="only works in the browser"):
+        bridge.run("print('hello')", True)

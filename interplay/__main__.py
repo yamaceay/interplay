@@ -22,6 +22,7 @@ from .bargaining import RULES, SETS, bargaining_solution
 from .bayesian import bayes_nash, belief_sweep, unknown_traits
 from .dominance import elimination_graph, iterated_elimination
 from .game import Game
+from .output import plain
 from .repeated import STRATEGIES, critical_discount, patience_sweep, repeated_strategies
 from .reply import best_reply
 from .spec import SpecError, load_game
@@ -29,16 +30,9 @@ from .tradeoff import pareto_frontier, pareto_tradeoff
 from .traits import trait_equilibria, trait_sweep
 
 
-def _default(o):
-    if isinstance(o, (np.integer,)):
-        return int(o)
-    if isinstance(o, (np.floating,)):
-        return float(o)
-    if isinstance(o, np.ndarray):
-        return o.tolist()
-    if isinstance(o, tuple):
-        return list(o)
-    raise TypeError(type(o))
+def _print_json(out):
+    json.dump(plain(out), sys.stdout, indent=2, ensure_ascii=False)
+    print()
 
 
 def _load(path: str) -> Game:
@@ -151,8 +145,7 @@ def main(argv=None):
                    else pareto_tradeoff(game, args.alpha, args.players, args.over))
         except ValueError as exc:
             p.error(str(exc))
-        json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)
-        print()
+        _print_json(out)
         return
     if args.cmd == "traits":
         theta = args.theta[0] if len(args.theta) == 1 else args.theta
@@ -163,8 +156,7 @@ def main(argv=None):
                    else trait_equilibria(game, theta, args.rules))
         except ValueError as exc:
             p.error(str(exc))
-        json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)
-        print()
+        _print_json(out)
         return
     if args.cmd == "beliefs":
         try:
@@ -172,8 +164,7 @@ def main(argv=None):
             out = belief_sweep(bg, args.sweep, args.vary) if args.sweep else bayes_nash(bg)
         except ValueError as exc:
             p.error(str(exc))
-        json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)
-        print()
+        _print_json(out)
         return
     if args.cmd == "repeat":
         try:
@@ -190,8 +181,7 @@ def main(argv=None):
                        repeated_strategies(game, names, args.target, args.delta, args.punishment, args.punish_rounds))
         except ValueError as exc:
             p.error(str(exc))
-        json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)
-        print()
+        _print_json(out)
         return
     if args.cmd == "reply":
         try:
@@ -201,12 +191,11 @@ def main(argv=None):
                              args.prior, args.punishment, args.noise)
         except ValueError as exc:
             p.error(str(exc))
-        json.dump(out, sys.stdout, indent=2, default=_default, ensure_ascii=False)
-        print()
+        _print_json(out)
         return
     rep = analyze(game)
     if args.json:
-        json.dump(rep, sys.stdout, indent=2, default=_default, ensure_ascii=False)
+        _print_json(rep)
     else:
         print(str(game) + "\n")
         print(to_markdown(rep))
