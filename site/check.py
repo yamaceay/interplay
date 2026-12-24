@@ -59,10 +59,14 @@ async def main():
 
         async def experiments(name, phone=False):
             page = await visit("experiments.html", phone)
-            for part in ("#kindness .matrix", "#trust .facts", "#patience .verdict", "#split .plot", "#detective .bars"):
+            for part in ("#kindness .matrix", "#fairness .matrix", "#trust .facts", "#patience .verdict", "#split .plot", "#detective .bars"):
                 await page.wait_for_selector(part, timeout=SLOW)
             await page.locator("#kindness input[type=range]").fill("0.5")
             await page.wait_for_selector("#kindness .verdict:has-text('both Premium')")
+            await page.select_option("#fairness select >> nth=1", "envy")
+            await page.wait_for_selector("#fairness .band-head :text-is('Envy')")
+            await page.locator("#fairness input[type=range]").fill("0.5")
+            await page.wait_for_selector("#fairness .verdict:has-text('Stable: Fair / Reject greedy.')")
             assert "71%" in await page.inner_text("#trust")
             await page.locator("#patience input[type=range]").fill("0.8")
             await page.wait_for_selector("#patience .verdict:has-text('threat is empty')")
@@ -84,7 +88,7 @@ async def main():
             page = await visit("playground.html")
             await page.wait_for_selector("#panel .facts", timeout=SLOW)
             await healthy(page, "playground")
-            for tab, sign in (("Kindness", ".matrix"), ("Trust", ".facts"), ("Patience", ".verdict"), ("Split the gains", ".plot")):
+            for tab, sign in (("Kindness", ".matrix"), ("Fairness", ".matrix"), ("Trust", ".facts"), ("Patience", ".verdict"), ("Split the gains", ".plot")):
                 await page.click(f"#tabs >> text={tab}")
                 await page.wait_for_selector(f"#panel .band-chart ~ * {sign}, #panel .band-chart ~ {sign}")
                 if tab == "Patience":

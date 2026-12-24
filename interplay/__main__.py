@@ -81,12 +81,15 @@ def main(argv=None):
     c = sub.add_parser("traits", help="players who care about each other's payoffs")
     c.add_argument("path")
     c.add_argument("--theta", type=float, nargs="+", default=[0.0], help="one number, or one per player")
+    c.add_argument("--envy", type=float, nargs="+", default=[0.0], help="dislike of being behind: one number, or one per player")
+    c.add_argument("--guilt", type=float, nargs="+", default=[0.0], help="dislike of being ahead: one number, or one per player")
     c.add_argument("--rules", type=json.loads, metavar="JSON",
                    help='exceptions, e.g. \'[{"player": 0, "when": {"Col": "Defect"}, "theta": 0}]\'')
     c.add_argument("--sweep", type=float, nargs=2, metavar=("LOW", "HIGH"),
-                   help="move theta over this range and report the thresholds")
+                   help="move a trait over this range and report the thresholds")
+    c.add_argument("--what", choices=["theta", "envy", "guilt"], default="theta", help="with --sweep: which trait moves")
     c.add_argument("--vary", type=int, nargs="+", metavar="PLAYER",
-                   help="with --sweep: only move these players' theta (others keep --theta)")
+                   help="with --sweep: only move these players' trait (the others keep theirs)")
     u = sub.add_parser("beliefs", help="players who don't know each other's traits")
     u.add_argument("path")
     u.add_argument("--types", type=json.loads, metavar="JSON", required=True,
@@ -148,12 +151,13 @@ def main(argv=None):
         _print_json(out)
         return
     if args.cmd == "traits":
-        theta = args.theta[0] if len(args.theta) == 1 else args.theta
+        theta, envy, guilt = (x[0] if len(x) == 1 else x for x in (args.theta, args.envy, args.guilt))
         try:
             if args.rules is not None and not isinstance(args.rules, list):
                 raise ValueError("--rules must be a JSON list")
-            out = (trait_sweep(game, *args.sweep, theta=theta, vary=args.vary, rules=args.rules) if args.sweep
-                   else trait_equilibria(game, theta, args.rules))
+            out = (trait_sweep(game, *args.sweep, theta=theta, vary=args.vary, rules=args.rules,
+                               envy=envy, guilt=guilt, what=args.what) if args.sweep
+                   else trait_equilibria(game, theta, args.rules, envy=envy, guilt=guilt))
         except ValueError as exc:
             p.error(str(exc))
         _print_json(out)

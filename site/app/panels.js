@@ -100,6 +100,15 @@ function bars(entries) {
 
 const trouble = (box) => (e) => put(box, el("p", { class: "error" }, e.message));
 
+/** What happens when people act on the ``adjusted`` payoffs but receive the real ones. */
+function felt(box, g, r) {
+  const ps = r.pure_nash;
+  put(box, el("p", { class: "verdict" }, ps.length ? `Stable: ${ps.map((e) => both(e.profile)).join("; ")}.` : "No stable outcome without randomness."),
+    el("p", { class: "detail" }, ps.length ? ps.map((e) => `${g.players[0]} gets ${num(e.payoffs[g.players[0]])}, ${g.players[1]} gets ${num(e.payoffs[g.players[1]])}`).join("; ") + "." : "Each keeps second-guessing the other."),
+    matrixView(g, r.adjusted),
+    el("p", { class: "hint" }, "Numbers: what people really get. Underlined: what they prefer, given how they feel about it."));
+}
+
 const Panels = {
   solve: {
     title: "Solve",
@@ -130,17 +139,37 @@ const Panels = {
       const sweep = await Py.call("traits", g, -1, 1.5);
       const segments = sweep.segments.map((x) => ({ ...x, label: outcomes(x.pure_nash) }));
       const box = el("div");
-      const ask = latest((t) => Py.call("traits_at", g, t), (r, t) => {
-        const ps = r.pure_nash;
-        put(box, el("p", { class: "verdict" }, ps.length ? `Stable: ${ps.map((e) => both(e.profile)).join("; ")}.` : "No stable outcome without randomness."),
-          el("p", { class: "detail" }, ps.length ? ps.map((e) => `${g.players[0]} gets ${num(e.payoffs[g.players[0]])}, ${g.players[1]} gets ${num(e.payoffs[g.players[1]])}`).join("; ") + "." : "Each keeps second-guessing the other."),
-          matrixView(g, r.adjusted),
-          el("p", { class: "hint" }, "Numbers: what people really get. Underlined: what they prefer, given how much they care."));
-      }, trouble(box));
+      const ask = latest((t) => Py.call("traits_at", g, t), (r) => felt(box, g, r), trouble(box));
       const chart = bandChart({ label: "Kindness θ", low: -1, high: 1.5, value: s.theta, segments, ends: ["spiteful", "kinder to others than to themselves"],
         oninput: (t) => { s.theta = t; changed?.(); ask(t); } });
       put(root, chart.node, box, rangeTable(["θ", "Stable outcomes"], segments, num, (x) => [x.pure_nash.map(both).join("; ") || "none"]));
       chart.update();
+    },
+  },
+
+  fairness: {
+    title: "Fairness",
+    python: (g, s) => {
+      const what = s.what || "guilt", other = what === "envy" ? "guilt" : "envy", set = `${other}=${s.other ?? 0}`;
+      return `ip.trait_sweep(game, 0, 1.5, what="${what}", ${set})\nip.trait_equilibria(game, ${what}=${s.level ?? 0}, ${set})`;
+    },
+    async show(root, g, s, changed) {
+      s.what ??= "guilt"; s.other ??= 0; s.level ??= 0;
+      const area = el("div");
+      const redraw = async () => {
+        const sweep = await Py.call("fairness", g, s.what, s.other), box = el("div");
+        const segments = sweep.segments.map((x) => ({ ...x, label: outcomes(x.pure_nash) }));
+        const ask = latest((t) => Py.call("fairness_at", g, s.what === "envy" ? t : s.other, s.what === "envy" ? s.other : t), (r) => felt(box, g, r), trouble(box));
+        const chart = bandChart({ label: s.what === "envy" ? "Envy" : "Guilt", low: 0, high: 1.5, value: s.level, segments,
+          ends: ["doesn't care", s.what === "envy" ? "hates being behind" : "hates being ahead"], oninput: (t) => { s.level = t; changed?.(); ask(t); } });
+        put(area, chart.node, box, rangeTable([s.what === "envy" ? "Envy" : "Guilt", "Stable outcomes"], segments, num, (x) => [x.pure_nash.map(both).join("; ") || "none"]));
+        chart.update();
+      };
+      const go = () => redraw().catch(trouble(area));
+      put(root, el("div", { class: "fields" },
+        select("What moves", [["guilt", "guilt: I mind being ahead"], ["envy", "envy: I mind being behind"]], s.what, (v) => { s.what = v; go(); }),
+        select("The other one stays at", [["0", "0"], ["0.25", "0.25"], ["0.5", "0.5"], ["1", "1"]], String(s.other), (v) => { s.other = Number(v); go(); })), area);
+      await redraw();
     },
   },
 

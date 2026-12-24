@@ -99,6 +99,12 @@ def three_player_public_goods(endow: float = 1.0, mult: float = 1.8) -> Game:
     return Game(U, strategies=[["Keep", "Give"]] * 3)
 
 
+def ultimatum() -> Game:
+    """Split 10, take it or leave it. Selfish responders accept anything; envious ones turn down 8-2."""
+    return Game.from_bimatrix([[5, 5], [8, 0]], [[5, 5], [2, 0]], players=["Proposer", "Responder"],
+                              strategies=[["Fair", "Greedy"], ["Accept any", "Reject greedy"]])
+
+
 def legacy_payoff() -> Game:
     """The 4x4 game from the original st.py (examples/legacy_4x4.json)."""
     A = np.array([[0, 0, 0, 0], [0, 0, -1, -1], [0, 1, 0, -1], [0, 1, 1, 0]], float)
@@ -108,4 +114,4 @@ def legacy_payoff() -> Game:
 ALL = {f.__name__: f for f in [prisoners_dilemma, mixed_dominance_example, weak_order_dependence,
                                battle_of_sexes, chicken, matching_pennies, rock_paper_scissors,
                                stag_hunt, guess_two_thirds, travelers_dilemma, cournot,
-                               three_player_public_goods, legacy_payoff]}
+                               three_player_public_goods, ultimatum, legacy_payoff]}

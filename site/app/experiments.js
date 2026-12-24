@@ -1,7 +1,7 @@
 "use strict";
 {
   const CAFES = { players: ["Ada", "Ben"], strategies: [["Premium", "Discount"], ["Premium", "Discount"]], payoffs: [[[6, 6], [2, 7]], [[7, 2], [3, 3]]] };
-  const GAMES = { cafes: "Price war (two cafés)", prisoners_dilemma: "Prisoner's Dilemma", chicken: "Chicken", stag_hunt: "Stag hunt", battle_of_sexes: "Opera or football" };
+  const GAMES = { cafes: "Price war (two cafés)", prisoners_dilemma: "Prisoner's Dilemma", chicken: "Chicken", stag_hunt: "Stag hunt", battle_of_sexes: "Opera or football", ultimatum: "Take it or leave it" };
   let library = null;
 
   async function gameCalled(name) {
@@ -73,9 +73,10 @@
   }
 
   showPython();
-  const all = Object.keys(GAMES);
+  const all = Object.keys(GAMES).filter((n) => n !== "ultimatum");
   // the anchor may point below sections that grow while loading
-  Promise.allSettled([mount("kindness", "traits", "cafes", all), mount("trust", "trust", "prisoners_dilemma", ["cafes", "prisoners_dilemma", "stag_hunt"]),
+  Promise.allSettled([mount("kindness", "traits", "cafes", all), mount("fairness", "fairness", "ultimatum", ["ultimatum", "cafes", "prisoners_dilemma", "stag_hunt"]),
+    mount("trust", "trust", "prisoners_dilemma", ["cafes", "prisoners_dilemma", "stag_hunt"]),
     mount("patience", "patience", "prisoners_dilemma", ["cafes", "prisoners_dilemma", "chicken"]), detective(), mount("split", "split", "chicken", ["cafes", "chicken", "battle_of_sexes", "prisoners_dilemma"])])
     .then(() => { if (location.hash && scrollY < 40) document.getElementById(location.hash.slice(1))?.scrollIntoView(); });
 }

@@ -129,6 +129,19 @@ def traits_at(game, theta):
     return {**ip.trait_equilibria(g, theta, max_support_size=10), "adjusted": _pack(ip.with_traits(g, theta))}
 
 
+@_reply
+def fairness(game, what, other):
+    """Move envy or guilt; the other one stays fixed."""
+    return ip.trait_sweep(_game(game), 0, 1.5, what=what, **{"guilt" if what == "envy" else "envy": other})
+
+
+@_reply
+def fairness_at(game, envy, guilt):
+    g = _game(game)
+    return {**ip.trait_equilibria(g, max_support_size=10, envy=envy, guilt=guilt),
+            "adjusted": _pack(ip.with_traits(g, envy=envy, guilt=guilt))}
+
+
 def _types(g, theta, grudge, q):
     """Generous (unless the other plays strategy number ``grudge``) or selfish."""
     out = []

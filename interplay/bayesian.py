@@ -86,7 +86,7 @@ class BayesianGame:
 
 
 # ------------------------------------------------------------ building the game
-_TYPE_KEYS = {"name", "theta", "prob", "rules"}
+_TYPE_KEYS = {"name", "theta", "prob", "rules", "envy", "guilt"}
 
 
 def unknown_traits(game: Game, types: Sequence, prior: Any = None) -> BayesianGame:
@@ -95,6 +95,7 @@ def unknown_traits(game: Game, types: Sequence, prior: Any = None) -> BayesianGa
     ``types``: one list per player, or a single list shared by all, of dicts with
       * ``name``;
       * ``theta``: a number, or one per player (concern for each; own entry ignored);
+      * ``envy``, ``guilt``: numbers, dislike of being behind / ahead (default 0);
       * ``prob``: its probability (give all or none; none = equally likely);
       * ``rules``: as in ``with_traits`` but without ``player`` (it is the type's owner).
     ``prior``: joint probabilities, shape (T_1..T_n), for correlated types; replaces
@@ -121,7 +122,7 @@ def unknown_traits(game: Game, types: Sequence, prior: Any = None) -> BayesianGa
         for k, t in enumerate(ts):
             where = f"type {k} of {game.players[i]}"
             if not isinstance(t, dict) or not {"name", "theta"} <= set(t) <= _TYPE_KEYS:
-                raise ValueError(f"{where} needs 'name' and 'theta', optionally 'prob' and 'rules'")
+                raise ValueError(f"{where} needs 'name' and 'theta', optionally 'envy', 'guilt', 'prob' and 'rules'")
             row = _array(t["theta"], f"{where}: theta")
             if row.shape not in ((), (n,)):
                 raise ValueError(f"{where}: theta must be a number or {n} numbers")
@@ -134,7 +135,13 @@ def unknown_traits(game: Game, types: Sequence, prior: Any = None) -> BayesianGa
                 rules.append({**r, "player": i})
             at: list = [slice(None)] * n
             at[i] = k
-            felt = with_traits(game, T, rules)
+            dislikes = {}
+            for key in ("envy", "guilt"):
+                x = t.get(key, 0.0)
+                if isinstance(x, bool) or not isinstance(x, (int, float)) or not np.isfinite(x):
+                    raise ValueError(f"{where}: {key} must be a finite number, got {x!r}")
+                dislikes[key] = x
+            felt = with_traits(game, T, rules, **dislikes)
             U[(*at, ..., i)] = felt.U[..., i]
             if game.has_intervals:
                 bounds[0][(*at, ..., i)], bounds[1][(*at, ..., i)] = felt.U_low[..., i], felt.U_high[..., i]
