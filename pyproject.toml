@@ -1,15 +1,24 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "interplay"
-version = "0.2.0"
-description = "Certificate-producing game theory for finite normal-form games"
+dynamic = ["version"]
+description = "Game theory you can check: solve games, see why, and find where behaviour changes"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24", "scipy>=1.10"]
+authors = [{ name = "Yamac Eren Ay" }]
+keywords = ["game theory", "nash equilibrium", "bargaining", "repeated games", "mcp"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Mathematics",
+]
 
 [project.optional-dependencies]
 # the MCP server needs Python >= 3.11 (mcp 2.x)
@@ -19,6 +28,7 @@ dev = ["pytest>=8", "markdown>=3.5", "anyio>=4", "mcp>=2.4,<3", "bayesq>=0.3,<0.
 [project.urls]
 Homepage = "https://yamaceay.github.io/interplay/"
 Source = "https://github.com/yamaceay/interplay"
+Changelog = "https://github.com/yamaceay/interplay/blob/master/CHANGELOG.md"
 
 [project.scripts]
 interplay = "interplay.__main__:main"
@@ -26,6 +36,9 @@ interplay-mcp = "interplay.mcp_server:main"
 
 [tool.setuptools]
 packages = ["interplay"]
+
+[tool.setuptools.dynamic]
+version = { attr = "interplay.__version__" }
 
 [tool.setuptools.package-data]
 interplay = ["game_spec.schema.json"]

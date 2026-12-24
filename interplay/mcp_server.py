@@ -24,6 +24,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from . import __version__
 from . import dominance as D
 from . import dynamics as Dyn
 from . import equilibria as E
@@ -100,6 +101,7 @@ READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotent
 
 mcp = MCPServer(
     name="interplay",
+    version=__version__,
     instructions=(
         "Solvers for finite normal-form games: dominance with certificates, iterated "
         "elimination (all orders), Nash / correlated equilibria, Pareto trade-offs, bargaining, "
@@ -498,8 +500,8 @@ def repeated_strategies_tool(
     delta: Annotated[float | None, Field(ge=0, lt=1, description="Patience (discount factor); omit to sweep it")] = None,
 ) -> dict[str, Any]:
     """Do tit-for-tat, grim trigger or similar strategies, aiming at `target`, form an
-    equilibrium of the repeated game? Without `delta`: the patience thresholds. With
-    it: path of play, average payoffs, `nash` (no gain from deviating),
+    equilibrium of the repeated game? Without `delta`: the patience thresholds (a condition
+    that holds at one exact patience only is missed; pass that `delta` to check it). With it: path of play, average payoffs, `nash` (no gain from deviating),
     `subgame_perfect` (threats are credible too) and, if not credible, where."""
     g, ordinal = _game(game)
     _no_ordinal(ordinal, "discounting")

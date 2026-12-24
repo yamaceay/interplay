@@ -23,4 +23,6 @@ from .spec import load_game, spec_to_game, game_to_spec, SpecError
 from .analyze import analyze, to_markdown
 from . import library
 
+__version__ = "0.3.0"
+
 __all__ = [n for n in dir() if not n.startswith("_")]

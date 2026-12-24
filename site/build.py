@@ -16,7 +16,6 @@ import pathlib
 import re
 import shutil
 import sys
-import tomllib
 
 import markdown
 
@@ -24,6 +23,8 @@ SITE = pathlib.Path(__file__).resolve().parent
 ROOT = SITE.parent
 OUT = ROOT / "_site"
 sys.path[:0] = [str(ROOT), str(SITE)]
+import interplay as ip  # noqa: E402
+
 REPO = "https://github.com/yamaceay/interplay"
 CELL = re.compile(r"```python\n(.*?)```\n(?:\n```output\n(.*?)```\n)?", re.S)
 MODULES = {                  # reference order and headings
@@ -82,7 +83,6 @@ def record_outputs():
 
 
 def reference():
-    import interplay as ip
     toc, body = [], []
     names = [n for n in ip.__all__ if getattr(getattr(ip, n), "__module__", "").startswith("interplay.")]
     unlisted = {getattr(ip, n).__module__.split(".")[1] for n in names} - set(MODULES)
@@ -127,9 +127,8 @@ def reference():
 
 def write(path, title, about, body, here, scripts=()):
     depth = "../" * (path.count("/"))
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     sha = os.environ.get("GITHUB_SHA", "")
-    built = f'version {version}' + (f' · built from <a href="{REPO}/commit/{sha}">{sha[:7]}</a>' if sha else "")
+    built = f'version {ip.__version__}' + (f' · built from <a href="{REPO}/commit/{sha}">{sha[:7]}</a>' if sha else "")
     page = (SITE / "layout.html").read_text()
     for key, value in {
             "title": html.escape(title), "about": html.escape(about, quote=True), "built": built, "body": body,
