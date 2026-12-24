@@ -1,0 +1,53 @@
+name: publish
+# Uploads the package to PyPI when a GitHub release is published; pre-releases stay on GitHub.
+# Uses PyPI trusted publishing, so no token is stored. One-time setup at
+# https://pypi.org/manage/account/publishing/: project interplay, owner yamaceay,
+# repository interplay, workflow publish.yml, environment pypi.
+on:
+  release:
+    types: [released]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]" build twine
+      - name: The tag matches the version
+        run: |
+          version=$(python -c "import interplay; print(interplay.__version__)")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but version $version"; exit 1; }
+      - run: pytest -q
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - name: The wheel works in a clean environment
+        run: |
+          python -m venv /tmp/user
+          /tmp/user/bin/pip install "$(ls dist/*.whl)[mcp]"
+          cd /tmp
+          user/bin/interplay --version
+          user/bin/interplay demo chicken
+          user/bin/interplay-mcp --help
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+  pypi:
+    # only this job may upload, and it runs nothing but the upload
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/interplay/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-24)
 
-The first tagged release.
+The first tagged release, and the first on PyPI: `pip install interplay`.
 
 ### New
 

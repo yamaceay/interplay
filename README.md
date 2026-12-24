@@ -27,8 +27,8 @@ margin, the belief that makes a strategy a best response, the equilibrium gap.
 ## Install
 
 ```bash
-pip install git+https://github.com/yamaceay/interplay                      # core: numpy + scipy, Python >= 3.10
-pip install "interplay[mcp] @ git+https://github.com/yamaceay/interplay"    # + MCP server (Python >= 3.11)
+pip install interplay            # core: numpy + scipy, Python >= 3.10
+pip install "interplay[mcp]"     # + MCP server (Python >= 3.11)
 ```
 
 To work on it, clone the repo, then `pip install -e ".[dev]"` and `pytest -q`.
