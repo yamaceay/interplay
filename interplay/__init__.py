@@ -20,6 +20,7 @@ from .repeated import (critical_discount, folk_theorem, patience_sweep, repeated
                        learn_strategy, strategy_network)
 from .reply import best_reply
 from .spec import load_game, spec_to_game, game_to_spec, SpecError
+from .ranges import possible_play
 from .tree import GameTree, empty_threats, load_tree, subgame_perfect, tree_sweep
 from .sequence import solve_zero_sum
 from .counterfactual import cfr
@@ -27,6 +28,6 @@ from .mistakes import trembling_hand
 from .analyze import analyze, to_markdown
 from . import library
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
 __all__ = [n for n in dir() if not n.startswith("_")]

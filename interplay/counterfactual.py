@@ -134,7 +134,7 @@ def cfr(tree: GameTree, rounds: int = 2000, tol: float = 1e-4) -> dict:
         together = _learn(game, rounds, tol, in_turn=False)
         joint = {"joint": {"payoffs": _named(tree, together["joint_payoffs"]), "gap": float(together["joint_gap"])}}
     return {**out, "could_gain": _named(tree, r["could_gain"]), "gap": gap, "converges": converges,
-            "rounds": r["rounds"], **joint, **({"notes": [tree.note]} if tree.note else {})}
+            "rounds": r["rounds"], **joint, **({"notes": tree.notes} if tree.notes else {})}
 
 
 def _learn(game: _Ends, rounds: int, tol: float, in_turn: bool = True) -> dict:

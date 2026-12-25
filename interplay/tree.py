@@ -11,7 +11,8 @@ first. A tree can. It is written as nested nodes:
 
   * a decision has a ``player`` and ``actions`` (name -> what follows);
   * luck is ``{"chance": {"High": {"prob": 0.5, "then": node}, ...}}``;
-  * an end has ``payoffs``, a list or {player: number}.
+  * an end has ``payoffs``, a list or {player: number}. A number you don't know exactly can be
+    a range, ``[low, high]``: see ranges.py.
 
 Hidden information: decisions of one player with the same ``info`` name are
 indistinguishable to them, so they must offer the same actions and get the same choice.
@@ -34,7 +35,7 @@ import numpy as np
 from .equilibria import nash_2p, pure_nash
 from .game import Game
 from .spec import SpecError
-from .traits import _guilt_note, _inequality, _named, _per_player, _theta_matrix
+from .traits import _bounds, _guilt_note, _inequality, _named, _per_player, _theta_matrix
 
 MAX_NODES = 200_000
 MAX_DEPTH = 200
@@ -76,6 +77,21 @@ class GameTree:
     U: np.ndarray
     material: np.ndarray
     note: str | None = None
+    # only if some payoffs are ranges; U and material then hold the midpoints
+    U_low: np.ndarray | None = None
+    U_high: np.ndarray | None = None
+    material_low: np.ndarray | None = None
+    material_high: np.ndarray | None = None
+
+    @property
+    def has_ranges(self) -> bool:
+        return self.U_low is not None
+
+    @property
+    def notes(self) -> list[str]:
+        """What every solver that works with single numbers has to say about this tree."""
+        return [*([self.note] if self.note else []),
+                *(["payoffs given as ranges are taken at their midpoints"] if self.has_ranges else [])]
 
     @property
     def n(self) -> int:
@@ -91,12 +107,18 @@ class GameTree:
         envy, guilt = _per_player(self, envy, "envy"), _per_player(self, guilt, "guilt")
         behind, ahead = _inequality(self.material)
         U = self.material + self.material @ T.T - envy * behind - guilt * ahead
-        return replace(self, U=U, note=_guilt_note(self, guilt))
+        low, high = self.material_low, self.material_high
+        if self.has_ranges and self.n > 1:
+            low, high = _bounds(replace(self, U_low=low, U_high=high), T, envy, guilt)
+        return replace(self, U=U, note=_guilt_note(self, guilt), U_low=low, U_high=high)
 
     def to_game(self) -> Game:
         """The payoff table: a strategy is a plan for every situation the player's own
-        choices can lead to. Loses who moves when; luck is averaged out."""
+        choices can lead to. Loses who moves when; luck is averaged out. Ranges stay ranges, but the
+        table forgets that several cells can share an end, so it may look less certain than the tree."""
         g, _ = _table(self, 0, {})
+        if self.has_ranges:
+            g.U_low, g.U_high = (_table(replace(self, U=U), 0, {})[0].U for U in (self.U_low, self.U_high))
         return g
 
     def to_spec(self) -> dict:
@@ -106,6 +128,9 @@ class GameTree:
             x = self.nodes[k]
             if x.player == END:
                 out[k] = {"payoffs": [float(v) + 0.0 for v in self.U[k]]}
+                if self.has_ranges:
+                    out[k]["payoffs"] = [v if a == b else [float(a), float(b)]
+                                         for v, a, b in zip(out[k]["payoffs"], self.U_low[k], self.U_high[k])]
             elif x.player == CHANCE:
                 out[k] = {"chance": {a: {"prob": p, "then": out[c]} for a, p, c in zip(x.actions, x.probs, x.children)}}
             else:
@@ -127,7 +152,7 @@ def load_tree(spec: Mapping) -> GameTree:
     nodes: list[Node] = []
     infos: list[Info] = []
     named: dict[str, int] = {}
-    ends: dict[int, list[float]] = {}
+    ends: dict[int, list[tuple[float, float]]] = {}
     stack = [(spec["root"], (), -1, {})]
     while stack:                                                  # depth first, so ids below a node are consecutive
         raw, path, parent, own = stack.pop()
@@ -184,12 +209,14 @@ def load_tree(spec: Mapping) -> GameTree:
             nodes.append(Node(i, path, parent, list(moves), info=q))
             follow = [(b, {**own, i: own.get(i, ()) + ((q, a),)}) for a, b in enumerate(moves.values())]
         stack += [(b, (*path, a), k, o) for a, (b, o) in reversed(list(zip(moves, follow)))]
-    U = np.zeros((len(nodes), len(players)))
+    low, high = np.zeros((2, len(nodes), len(players)))
     for k, v in ends.items():
-        U[k] = v
+        low[k], high[k] = zip(*v)
+    U = np.where(low == high, low, low / 2 + high / 2)
     for k in range(len(nodes) - 1, -1, -1):
         nodes[k].last = nodes[nodes[k].children[-1]].last if nodes[k].children else k
-    return GameTree(list(players), nodes, infos, U, U.copy())
+    ranges = {} if np.array_equal(low, high) else dict(U_low=low, U_high=high, material_low=low.copy(), material_high=high.copy())
+    return GameTree(list(players), nodes, infos, U, U.copy(), **ranges)
 
 
 def _only(raw, allowed, where):
@@ -201,14 +228,23 @@ def _number(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
-def _payoffs(raw, players, where) -> list[float]:
+def _payoffs(raw, players, where) -> list[tuple[float, float]]:
     if isinstance(raw, Mapping):
         if set(raw) != set(players):
             raise SpecError(f"{where}: payoffs must name exactly the players {list(players)}")
         raw = [raw[p] for p in players]
-    if not isinstance(raw, (list, tuple)) or len(raw) != len(players) or not all(map(_number, raw)):
+    if not isinstance(raw, (list, tuple)) or len(raw) != len(players):
         raise SpecError(f"{where}: payoffs must be {len(players)} finite numbers, one per player")
-    return [float(x) for x in raw]
+    out = []
+    for x in raw:
+        pair = x if isinstance(x, (list, tuple)) else (x, x)
+        if len(pair) != 2 or not all(map(_number, pair)):
+            raise SpecError(f"{where}: payoffs must be {len(players)} finite numbers, one per player; "
+                            f"a number you don't know exactly can be a range [low, high], got {x!r}")
+        if pair[0] > pair[1]:
+            raise SpecError(f"{where}: a range is [low, high], got {list(pair)}")
+        out.append((float(pair[0]), float(pair[1])))
+    return out
 
 
 # ------------------------------------------------------------ parts of a tree
@@ -469,14 +505,21 @@ def subgame_perfect(tree: GameTree, max_support_size: int = 14) -> dict:
     the same to these two, but perhaps not to a third player. ``notes`` says if something was not searched, and
     ``truncated`` is True if ties produce more than 200 solutions.
 
+    If payoffs are ranges, equilibria are found at the midpoints. Each says whether it is
+    ``robust``: subgame perfect for *every* payoff in the ranges. If not, ``weak_point`` names who
+    could gain most, and where. ``payoff_ranges`` is what players can get if all do as planned.
+
     Limit: inside a part held together by hidden moves, only Nash equilibrium is required, so a
     threat there can still be empty. For two players, ``trembling_hand`` rules those out."""
     return _perfect(tree, _Solver(tree, max_support_size))
 
 
 def _perfect(tree, s: _Solver) -> dict:
-    notes = s.notes + ([tree.note] if tree.note else [])
-    return {"equilibria": [_describe(tree, plan) for _, plan in s.solutions],
+    from .ranges import _robustness
+    notes = s.notes + tree.notes
+    plans = [plan for _, plan in s.solutions]
+    more = _robustness(tree, plans) if tree.has_ranges else [{}] * len(plans)
+    return {"equilibria": [{**_describe(tree, plan), **m} for plan, m in zip(plans, more)],
             "perfect_information": tree.perfect_information, "truncated": s.truncated,
             **({"notes": notes} if notes else {})}
 
@@ -546,6 +589,11 @@ def _report(tree: GameTree, max_support_size: int = 14, max_rows: int | None = N
     except ValueError as e:
         out["empty_threats"] = None
         out["notes"] = [*out.get("notes", []), f"empty threats were not searched: {e}"]
+    if tree.has_ranges and tree.perfect_information:
+        from .ranges import possible_play
+        out["possible_play"] = possible_play(tree)
+        if len(out["possible_play"]["outcomes"]) > 100:
+            del out["possible_play"]["outcomes"]
     if any(len(e["outcomes"]) > 100 for e in out["equilibria"]):
         for e in out["equilibria"]:
             del e["outcomes"]
@@ -620,7 +668,7 @@ def tree_sweep(tree: GameTree, what: str = "theta", low: float | None = None, hi
         keys.append(key)
         eqs = [_describe(tree, {q: np.eye(len(tree.infos[q].actions))[x] for q, x in p.items()}) for p in solved[a, b]]
         segments.append({"from": float(a), "to": float(b), "equilibria": eqs})
-    note = at(np.nextafter(high, low)).note
+    note = "; ".join(at(np.nextafter(high, low)).notes)
     return {"what": what, "low": float(low), "high": float(high), "thresholds": [s["from"] for s in segments[1:]],
             "segments": segments, **({"note": note} if note else {})}
 

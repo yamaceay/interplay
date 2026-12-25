@@ -42,7 +42,7 @@ def solve_zero_sum(tree: GameTree) -> dict:
         raise ValueError(f"solve_zero_sum needs {e}") from None
     out = _describe(tree, plan)
     del out["outcomes"]
-    return {"value": _named(tree, value), **out, "gap": gap, **({"notes": [tree.note]} if tree.note else {})}
+    return {"value": _named(tree, value), **out, "gap": gap, **({"notes": tree.notes} if tree.notes else {})}
 
 
 class NotZeroSum(ValueError):

@@ -64,7 +64,7 @@ GameArg = Annotated[
 TreeArg = Annotated[
     dict[str, Any] | str,
     Field(description="The game tree: {players: [names], root: node}. A node is {player, actions: {name: node}}, "
-                      "or {chance: {name: {prob, then: node}}}, or {payoffs: [one per player]}. Decisions a player "
+                      "or {chance: {name: {prob, then: node}}}, or {payoffs: [one per player]}; a payoff you are unsure about can be a range [low, high]. Decisions a player "
                       "cannot tell apart share the same `info` name and the same actions. Or a built-in tree: "
                       + ", ".join(library.TREES) + "."),
 ]
@@ -611,7 +611,10 @@ def solve_tree(tree: TreeArg, theta: ThetaArg = 0.0, envy: EnvyArg = 0.0, guilt:
     Returns the subgame-perfect equilibria (nobody relies on a threat they would not
     carry out): the `plan` for every situation, the `outcomes` and expected `payoffs`.
     `empty_threats` lists what looks stable in the payoff table but is not believable,
-    and why. Traits apply to the final payoffs."""
+    and why. Traits apply to the final payoffs. If payoffs are ranges, each equilibrium says
+    whether it is `robust` (holds for every payoff in the ranges), and, if nothing is hidden,
+    `possible_play` lists which moves can be best at all, which certainly are, and `questions`
+    to ask the user about the payoffs that matter."""
     t = _tree(tree)
     try:
         t = t.with_traits(theta, envy, guilt)
