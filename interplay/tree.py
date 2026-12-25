@@ -325,7 +325,7 @@ class _Solver:
         try:
             game, plans = _table(tree, root, values)
         except ValueError:
-            one = self._zero_sum(root, values)
+            one = self._single(root, values)
             if one is None:
                 raise
             return [one]
@@ -336,11 +336,11 @@ class _Solver:
             small = Game(game.U[tuple(slice(None) if p in active else 0 for p in range(tree.n))][..., [i, j]])
             mixed = nash_2p(small, self.support)
             if mixed is None:
-                one = self._zero_sum(root, values)
-                if one is None:
-                    self._note("a part of the tree is too large to look for mixed equilibria, so some may be missing")
-                elif not found:
-                    return [one]
+                if not found:
+                    one = self._single(root, values)
+                    if one is not None:
+                        return [one]
+                self._note("a part of the tree is too large to look for mixed equilibria, so some may be missing")
             for x_, y_ in mixed or ():
                 if max((x_ > 1e-9).sum(), (y_ > 1e-9).sum()) > 1:
                     sigma = [np.ones(1)] * tree.n
@@ -350,9 +350,9 @@ class _Solver:
             self._note("with more than 2 players choosing at once, only pure equilibria are searched, so some may be missing")
         return [(game.expected_payoffs(s), self._behaviour(plans, s)) for s in found]
 
-    def _zero_sum(self, root, values):
-        """One optimal solution of a part in which one player wins what the other loses, or None."""
-        from .sequence import NotZeroSum, _optimal
+    def _single(self, root, values):
+        """One solution of a part that is too large for a table but has only two players in it, or None."""
+        from .sequence import NotZeroSum, _lemke, _optimal, _Part
         movers, stack, ends = set(), [root], []
         while stack:
             k = stack.pop()
@@ -362,12 +362,19 @@ class _Solver:
                 continue
             movers |= {x.player} - {CHANCE}
             stack += x.children
+        if len(movers) == 1 and self.tree.n > 1:                  # somebody who only watches completes the pair
+            movers.add(min(set(range(self.tree.n)) - movers))
         if len(movers) != 2:
             return None
+        part = _Part(self.tree, root, values, sorted(movers))
         try:
-            value, plan, _ = _optimal(self.tree, root, values, sorted(movers))
+            value, plan, _ = _optimal(part)
         except NotZeroSum:
-            return None
+            one = _lemke(part)
+            if one is None:
+                return None
+            self._note("a part of the tree is too large to list every equilibrium; one is given, others may be missing")
+            return one[:2]
         self._note("a zero-sum part of the tree is too large to list every equilibrium; "
                    "all of them are worth the same to the two players in it")
         self._bystanders(root, min(movers), movers, np.array(ends))
@@ -440,9 +447,9 @@ def subgame_perfect(tree: GameTree, max_support_size: int = 14) -> dict:
     player's own earlier choice rules out may be missing from the plan: any action does there.
 
     All pure equilibria are found and, where at most two players choose without seeing
-    each other's moves, mixed ones too. If such a part is too large for that but zero-sum (what
-    one wins, the other loses), one optimal solution is found with ``solve_zero_sum``'s method;
-    all others are worth the same to these two, but perhaps not to a third player. ``notes`` says if something was not searched, and
+    each other's moves, mixed ones too. If such a part is too large for that, one solution is
+    found through the sequence form (see sequence.py). If it is zero-sum, all others are worth
+    the same to these two, but perhaps not to a third player. ``notes`` says if something was not searched, and
     ``truncated`` is True if ties produce more than 200 solutions.
 
     Limit: inside a part held together by hidden moves, only Nash equilibrium is required, so a

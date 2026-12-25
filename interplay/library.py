@@ -155,7 +155,13 @@ def poker_tree() -> GameTree:
     return _tree(["Ann", "Bob"], {"chance": {"High card": {"prob": 0.5, "then": hand(1)}, "Low card": {"prob": 0.5, "then": hand(-1)}}})
 
 
-def kuhn_tree() -> GameTree:
+def _hand(won: float, house: float) -> dict:
+    """Ann wins ``won`` from Bob, or loses it; the house keeps a share of the pot, except in a draw."""
+    cut = 2 * house * abs(won)
+    return _split(won - cut * (won > 0), -won - cut * (won < 0))
+
+
+def kuhn_tree(house: float = 0.0) -> GameTree:
     """Kuhn poker: three cards, one bet, and the second player has the edge (1/18 per hand)."""
     cards = "JQK"
 
@@ -163,9 +169,9 @@ def kuhn_tree() -> GameTree:
         won = 1 if a > b else -1
         if past in ("check check", "bet call", "check bet call"):
             stake = 1 if past == "check check" else 2
-            return _split(won * stake, -won * stake)
+            return _hand(won * stake, house)
         if past.endswith("fold"):
-            return _split(1, -1) if past == "bet fold" else _split(-1, 1)
+            return _hand(1 if past == "bet fold" else -1, house)
         ann = past in ("", "check bet")
         return {"player": "Ann" if ann else "Bob", "info": cards[a if ann else b] + (f" after {past}" if past else " to start"),
                 "actions": {m: play(a, b, f"{past} {m}".strip()) for m in (("fold", "call") if "bet" in past else ("check", "bet"))}}
@@ -173,8 +179,8 @@ def kuhn_tree() -> GameTree:
                                              for a in range(3) for b in range(3) if a != b}})
 
 
-def leduc_tree() -> GameTree:
-    """Leduc poker: six cards, two rounds of betting and a shared card. Needs ``solve_zero_sum``."""
+def leduc_tree(house: float = 0.0) -> GameTree:
+    """Leduc poker: six cards, two rounds of betting and a shared card."""
     cards = "JQK"
 
     def play(a, b, board, paid, past, bets, story):
@@ -185,7 +191,7 @@ def leduc_tree() -> GameTree:
         for m in (("fold", "call") if bets else ("check",)) + (("raise" if bets else "bet",) if bets < 2 else ()):
             now, told = list(paid), f"{story} {m}"
             if m == "fold":
-                moves[m] = _split(-paid[0], paid[0]) if ann else _split(paid[1], -paid[1])
+                moves[m] = _hand(-paid[0] if ann else paid[1], house)
                 continue
             if m == "call":
                 now[not ann] = paid[ann]
@@ -204,7 +210,7 @@ def leduc_tree() -> GameTree:
 
     def show(a, b, board, stake):
         won = 0 if a == b else 1 if a == board or (b != board and a > b) else -1
-        return _split(won * stake, -won * stake)
+        return _hand(won * stake, house)
     return _tree(["Ann", "Bob"], {"chance": {f"{cards[a]}{cards[b]}": {"prob": (1 if a == b else 2) / 15, "then": play(a, b, None, [1, 1], (), 0, "")}
                                              for a in range(3) for b in range(3)}})
 

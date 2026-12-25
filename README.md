@@ -155,13 +155,15 @@ ip.solve_zero_sum(ip.library.kuhn_tree())["value"]        # {'Ann': -0.056, 'Bob
 ```
 
 Trees can have chance moves, and decisions a player can't tell apart share an `info` name; see
-`ip.library.poker_tree()`. Mixed equilibria are searched where at most two players choose without
-seeing each other's moves, and only in small parts. Players must have perfect recall. Subgame perfection says
+`ip.library.poker_tree()`. All mixed equilibria are searched where at most two players
+choose without seeing each other's moves and the part is small; in larger ones, one equilibrium is found. Players must have perfect recall. Subgame perfection says
 nothing about threats inside a part that hidden moves hold together (no sequential equilibrium yet).
 
 If the two payoffs always add up to the same number, `solve_zero_sum` uses the sequence form, which grows with the
 tree and not with the number of plans. It returns one optimal plan, not all of them.
 `subgame_perfect` uses the same method for zero-sum parts that are too large to list completely, also inside other games.
+If such a part is not zero-sum, Lemke's algorithm finds one equilibrium, e.g. in `ip.library.kuhn_tree(house=0.05)`,
+where the house keeps 5% of every pot.
 
 ## Game formats
 

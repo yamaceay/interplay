@@ -7,7 +7,9 @@ import pytest
 
 import interplay as ip
 from interplay import library as lib
-from test_tree import flat, is_subgame_perfect, small, subgames, value
+from interplay.sequence import _lemke, _Part
+from interplay.tree import _describe
+from test_tree import flat, is_subgame_perfect, random_spec, small, subgames, value
 
 
 def zero_sum(x, total=0.0):
@@ -163,7 +165,75 @@ def test_large_parts_that_are_not_zero_sum_say_so():
     spec = lib.kuhn_tree().to_spec()
     spec["root"]["chance"]["JQ"]["then"]["actions"]["bet"]["actions"]["fold"] = {"payoffs": [1, 1]}
     out = ip.subgame_perfect(ip.load_tree(spec))
-    assert "may be missing" in out["notes"][0]
+    assert len(out["equilibria"]) == 1 and "may be missing" in out["notes"][0]
+
+
+# ------------------------------------------------------- Lemke's algorithm
+@pytest.mark.parametrize("n, seed", [(2, s) for s in range(30)] + [(3, s) for s in range(15)])
+def test_lemke_on_parts_of_random_trees(n, seed, monkeypatch):
+    spec, every = small(700 + seed, n, 4, True, ints=seed % 2 > 0)
+    tree, parts = ip.load_tree(spec), subgames(spec["root"])
+    for limit in ("support", "plans"):
+        if limit == "plans":
+            if n == 3:                                    # parts in which all three move need their table
+                continue
+            monkeypatch.setattr("interplay.tree.MAX_PLANS", 1)
+        out = ip.subgame_perfect(tree, max_support_size=2)
+        assert out["equilibria"] or any("more than 2 players" in x for x in out["notes"])
+        for eq in out["equilibria"]:
+            full = {**{q: acts[-1] for q, (_, acts) in every.items()}, **flat(eq)}
+            assert is_subgame_perfect(spec, parts, full)
+
+
+@pytest.mark.parametrize("ints", [True, False])
+@pytest.mark.parametrize("depth", [3, 5, 6])
+def test_lemke_on_whole_trees(depth, ints):
+    rng = np.random.default_rng(depth)
+    for _ in range(15):
+        tree = ip.load_tree(random_spec(rng, 2, depth, True, ints))
+        value, plan, gap = _lemke(_Part(tree), tries=1)
+        assert gap < 1e-9
+        assert list(_describe(tree, plan)["payoffs"].values()) == pytest.approx(value)
+
+
+@pytest.mark.parametrize("house", [0.05, 0.1, 0.2])
+def test_poker_with_a_house_cut(house):
+    out = ip.subgame_perfect(lib.kuhn_tree(house))
+    eq, = out["equilibria"]
+    # Ann's queen is indifferent to calling: b (2 - 4h) - 2 = -(1 + b).
+    # Bob's jack is indifferent to bluffing: -2c + (1 - c)(1 - 2h) = 0
+    assert eq["plan"]["Bob"]["J after check"]["bet"] == pytest.approx(1 / (3 - 4 * house))
+    assert eq["plan"]["Ann"]["Q after check bet"]["call"] == pytest.approx((1 - 2 * house) / (3 - 2 * house))
+    assert sum(eq["payoffs"].values()) < 0
+    with pytest.raises(ValueError, match="add up to the same number"):
+        ip.solve_zero_sum(lib.kuhn_tree(house))
+
+
+def test_leduc_with_a_house_cut():
+    eq, = ip.subgame_perfect(lib.leduc_tree(house=0.05))["equilibria"]
+    assert -0.3 < eq["payoffs"]["Ann"] < eq["payoffs"]["Bob"] < 0
+
+
+def test_lemke_agrees_with_the_linear_program_when_both_apply():
+    for tree in (lib.kuhn_tree(), lib.poker_tree()):
+        value, _, gap = _lemke(_Part(tree))
+        assert gap < 1e-9 and value == pytest.approx(list(ip.solve_zero_sum(tree)["value"].values()))
+
+
+def test_one_player_deciding_in_the_dark(monkeypatch):
+    """Luck is hidden from Ann, and Bob only watches: she picks the better average."""
+    monkeypatch.setattr("interplay.tree.MAX_PLANS", 1)
+    tree = ip.load_tree({"players": ["Ann", "Bob"], "root": {"chance": {
+        w: {"prob": p, "then": {"player": "Ann", "info": "Ann", "actions": {"umbrella": {"payoffs": [2, 1]}, "none": {"payoffs": [u, 0]}}}}
+        for w, p, u in (("sun", 0.7, 4), ("rain", 0.3, -5))}}})
+    eq, = ip.subgame_perfect(tree)["equilibria"]
+    assert eq["plan"]["Ann"] == {"Ann": "umbrella"} and eq["payoffs"] == pytest.approx({"Ann": 2, "Bob": 1})
+
+
+def test_too_large_even_for_lemke(monkeypatch):
+    monkeypatch.setattr("interplay.sequence.MAX_LEMKE", 10)
+    out = ip.subgame_perfect(lib.kuhn_tree(house=0.05))
+    assert out["equilibria"] == [] and "too large to look for mixed" in out["notes"][0]
 
 
 # ------------------------------------------------ private traits as a tree
