@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1 (2026-12-25)
+
+- `interplay analyze` and `interplay demo` print only the report for a tree, no longer the raw contents of the tree before it.
+
 ## 0.12.0 (2026-12-25)
 
 - **Start with `analyze`:** it now takes game trees too. It picks the solver that fits, says why, and adds empty threats, uncertain payoffs, play after mistakes and what a mediator could achieve, where they apply. `interplay analyze tree.json`, `interplay demo kuhn`, and `analyze_tree` in the MCP server.

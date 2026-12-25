@@ -253,7 +253,8 @@ def main(argv=None):
     if args.json:
         _print_json(rep)
     else:
-        print(str(game) + "\n")
+        if isinstance(game, Game):
+            print(str(game) + "\n")
         print(to_markdown(rep))
 
 
