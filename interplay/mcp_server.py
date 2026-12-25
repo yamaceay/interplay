@@ -656,16 +656,17 @@ def learn_tree(tree: TreeArg, rounds: Annotated[int, Field(ge=1, le=5000)] = 200
 
 
 @mcp.tool(annotations=READ_ONLY)
-def trembling_hand(tree: TreeArg, slip: Annotated[float, Field(gt=0, lt=0.5)] = 0.001,
+def trembling_hand(tree: TreeArg, slip: Annotated[float, Field(gt=0, lt=0.5)] = 0.001, own_slips: bool = True,
                    theta: ThetaArg = 0.0, envy: EnvyArg = 0.0, guilt: GuiltArg = 0.0) -> dict[str, Any]:
     """Good play even after mistakes, for 2 players: every action also happens by accident
     with probability `slip`, so plans must make sense in every situation. Use it when moves
     are hidden and solve_tree lists a plan that rests on a doubtful threat: empty threats do
     not survive here. The `plan` says what players mean to do; `worst_regret` near 0 is the
-    proof. If it fails, try a larger slip."""
+    proof. If it fails, try a larger slip. With `own_slips` false, players trust their own later
+    moves and expect slips from the other player only (quasi-perfect equilibrium)."""
     t = _tree(tree)
     try:
-        return _jsonable(_trembling(t.with_traits(theta, envy, guilt), slip, MAX_TREE_ROWS))
+        return _jsonable(_trembling(t.with_traits(theta, envy, guilt), slip, MAX_TREE_ROWS, own_slips))
     except ValueError as e:
         raise ToolError(str(e)) from None
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0 (2026-12-25)
+
+- **Trusting yourself:** `trembling_hand(tree, own_slips=False)` finds quasi-perfect equilibria: players expect mistakes from the other player, but not from themselves later on. By default they also fear their own, and may avoid a good move for that reason. `interplay tree --slip 0.001 --trust-own-moves` on the command line, `own_slips` in the MCP server. The result of `trembling_hand` now says which one it is.
+
 ## 0.8.0 (2026-12-25)
 
 - **Big trees:** `cfr` learns approximate plans by playing a tree against itself (counterfactual regret minimisation), for any number of players. It is for trees that `subgame_perfect` can't solve: large ones that are not zero-sum, or with three or more players and hidden moves. `gap` says how good the plans are, and where they don't settle, `joint` describes the play as a coarse correlated equilibrium.
