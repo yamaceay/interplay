@@ -121,7 +121,8 @@ def _lemke(part: _Part, starts: int | None = None, max_rows: int = MAX_LEMKE) ->
     Koller, Megiddo and von Stengel (1996): best answers and probabilities form a linear
     complementarity problem that Lemke's algorithm always solves (in exact arithmetic) from any
     positive starting direction. Different directions often lead to different equilibria, so
-    small parts get ``starts`` = 16 of them; large ones stop at the first success."""
+    small parts get ``starts`` = 16 of them; large ones stop at the first success. Equilibria that
+    reach every end equally often count as one: they differ only in situations nobody gets to."""
     (E, F), (m, n) = part.flows, part.size
     e, f = E.shape[0], F.shape[0]
     N = part.rows_needed
@@ -141,18 +142,22 @@ def _lemke(part: _Part, starts: int | None = None, max_rows: int = MAX_LEMKE) ->
     M[X, P1], M[X, P2], M[P1, X], M[P2, X] = E.T, -E.T, -E, E
     M[Y, Q1], M[Y, Q2], M[Q1, Y], M[Q2, Y] = F.T, -F.T, -F, F
     b[P1.start], b[P2.start], b[Q1.start], b[Q2.start] = 1, -1, 1, -1
-    rng, found = np.random.default_rng(0), {}
+    rng, found, seen = np.random.default_rng(0), [], []
     for k in range(starts):
         z = _pivot(M, b, np.ones(N) if k == 0 else rng.exponential(size=N) + 1e-3)
         if z is not None:
             out = part.solution(z[X], z[Y])
             if out[2] <= 1e-6 * part.scale:
-                found.setdefault(tuple((q, *np.round(p, 6) + 0.0) for q, p in sorted(out[1].items())), out)
+                # a player's own weights would not do: they ignore what the other never lets happen
+                reach = z[X][part.rows] * z[Y][part.cols]
+                if not any(np.abs(reach - other).max() < 1e-6 for other in seen):
+                    seen.append(reach)
+                    found.append(out)
                 if not several:
                     break
     if not found:
         raise NotSolved(f"rounding errors were too large in Lemke's algorithm, from {starts} different starts")
-    return list(found.values())
+    return found
 
 
 def _pivot(M, b, d, tol=1e-10):

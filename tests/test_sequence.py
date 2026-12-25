@@ -251,6 +251,27 @@ def test_several_starts_find_several_equilibria():
     assert total > found > total / 3 and found > 12
 
 
+def test_what_nobody_gets_to_see_makes_no_new_equilibrium():
+    """A never plays z, so B's answer to z must not double the list."""
+    def ask(info, left, right):
+        return {"player": "B", "info": info, "actions": {"l": {"payoffs": left}, "r": {"payoffs": right}}}
+    tree = ip.load_tree({"players": ["A", "B"], "root": {"player": "A", "actions": {
+        "x": ask("x or y", [3, 1], [0, 0]), "y": ask("x or y", [0, 0], [1, 3]), "z": ask("z", [-1, 1], [-1, 1])}}})
+    some = _lemke(_Part(tree))
+    assert sorted(tuple(np.round(v, 6)) for v, _, _ in some) == [(1, 3), (3, 1)]
+    assert len(_lemke(_Part(lib.kuhn_tree(house=0.05)))) == 1
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_no_two_equilibria_play_out_the_same_way(seed):
+    tree = ip.load_tree(random_spec(np.random.default_rng(seed), 2, 4, True, False))
+    ends = []
+    for _, plan, gap in _lemke(_Part(tree)):
+        assert gap < 1e-9
+        ends.append({tuple(o["path"]): round(o["prob"], 5) for o in _describe(tree, plan)["outcomes"] if o["prob"] > 1e-5})
+    assert ends and all(a != b for a, b in itertools.combinations(ends, 2))
+
+
 def test_messages_when_there_is_no_result(monkeypatch):
     tree = lib.kuhn_tree(house=0.05)
     monkeypatch.setattr("interplay.sequence.MAX_LEMKE", 10)

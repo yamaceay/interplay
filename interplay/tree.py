@@ -384,7 +384,7 @@ class _Solver:
                 return [], str(e)
             self.work += part.rows_needed ** 3 * (16 if part.rows_needed <= 200 else 1)
             self._note(f"a part of the tree is too large to list every equilibrium; {len(some)} "
-                       f"{'was' if len(some) == 1 else 'were'} found, others may be missing")
+                       f"{'was' if len(some) == 1 else 'were'} found (counting those that play out the same way as one), others may be missing")
             return [one[:2] for one in some], None
         self._note("a zero-sum part of the tree is too large to list every equilibrium; "
                    "all of them are worth the same to the two players in it")
