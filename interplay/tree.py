@@ -36,7 +36,7 @@ from .game import Game
 from .spec import SpecError
 from .traits import _guilt_note, _inequality, _named, _per_player, _theta_matrix
 
-MAX_NODES = 20_000
+MAX_NODES = 200_000
 MAX_DEPTH = 200
 MAX_PLANS = 2_000             # per player, within one part of the tree
 MAX_CELLS = 200_000
@@ -354,7 +354,8 @@ class _Solver:
                     sigma[i], sigma[j] = x_, y_
                     found.append(sigma)
         elif len(active) > 2:
-            self._note("with more than 2 players choosing at once, only pure equilibria are searched, so some may be missing")
+            self._note("with more than 2 players choosing at once, only pure equilibria are searched, so some may be missing; "
+                       "cfr also finds approximate mixed plans")
         return [(game.expected_payoffs(s), self._behaviour(plans, s)) for s in found]
 
     def _sequence_form(self, root, values):
@@ -425,13 +426,18 @@ class _Solver:
         return out
 
 
-def _describe(tree: GameTree, plan: Mapping[int, np.ndarray]) -> dict:
+def _said(tree: GameTree, plan: Mapping[int, np.ndarray]) -> dict:
+    """A plan in words: {player: {situation: action, or {action: probability}}}."""
     said: dict = {p: {} for p in tree.players}
     for q, info in enumerate(tree.infos):
         if q in plan:
             x = plan[q]
             said[tree.players[info.player]][info.name] = info.actions[int(x.argmax())] if x.max() > 1 - 1e-9 else \
                 {a: float(p) for a, p in zip(info.actions, x) if p > 0}
+    return said
+
+
+def _describe(tree: GameTree, plan: Mapping[int, np.ndarray]) -> dict:
     ends, gets, acts = [], np.zeros(tree.n), np.zeros(tree.n)
     stack = [(0, 1.0)]
     while stack:
@@ -443,7 +449,7 @@ def _describe(tree: GameTree, plan: Mapping[int, np.ndarray]) -> dict:
             continue
         probs = x.probs if x.player == CHANCE else plan[x.info]
         stack += [(c, p * float(q)) for c, q in list(zip(x.children, probs))[::-1] if q > 0]
-    out = {"plan": said, "outcomes": ends, "payoffs": _named(tree, gets)}
+    out = {"plan": _said(tree, plan), "outcomes": ends, "payoffs": _named(tree, gets)}
     if not np.array_equal(tree.U, tree.material):
         out["adjusted_payoffs"] = _named(tree, acts)
     return out
@@ -464,7 +470,7 @@ def subgame_perfect(tree: GameTree, max_support_size: int = 14) -> dict:
     ``truncated`` is True if ties produce more than 200 solutions.
 
     Limit: inside a part held together by hidden moves, only Nash equilibrium is required, so a
-    threat there can still be empty (sequential equilibrium is not implemented)."""
+    threat there can still be empty. For two players, ``trembling_hand`` rules those out."""
     return _perfect(tree, _Solver(tree, max_support_size))
 
 
