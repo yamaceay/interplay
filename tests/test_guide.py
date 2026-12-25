@@ -151,7 +151,8 @@ def test_interfaces(tmp_path, capsys):
     path = tmp_path / "t.json"
     path.write_text(json.dumps(entry([1, 6])))
     main(["analyze", str(path)])
-    assert "Questions that would settle it" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert out.startswith("# Game tree: New vs Old") and "Questions that would settle it" in out
     main(["demo", "kuhn", "--json"])
     assert json.loads(capsys.readouterr().out)["solver"] == "solve_zero_sum"
     main(["demo", "list"])

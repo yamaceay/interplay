@@ -29,6 +29,6 @@ from .mistakes import trembling_hand
 from .analyze import analyze, to_markdown
 from . import library
 
-__version__ = "0.12.0"
+__version__ = "0.12.1"
 
 __all__ = [n for n in dir() if not n.startswith("_")]
