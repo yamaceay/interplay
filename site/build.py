@@ -1,8 +1,7 @@
 """Assemble the website in _site/ from the pages here and the current package.
 
-    pip install -e ".[dev]"
-    python site/build.py && python -m http.server -d _site     # then open localhost:8000
-    python site/build.py --outputs                             # re-record the tutorials' outputs
+    uv run python site/build.py && uv run python -m http.server -d _site     # then open localhost:8000
+    uv run python site/build.py --outputs                      # re-record the tutorials' outputs
 
 Nothing on the site is a copy that can go stale: the browser runs the package files as they
 are, the reference is made from the docstrings, and tests/test_site.py re-runs the tutorials.

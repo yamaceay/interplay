@@ -23,7 +23,15 @@ classifiers = [
 [project.optional-dependencies]
 # the MCP server needs Python >= 3.11 (mcp 2.x)
 mcp = ["mcp>=2.4,<3"]
+
+[dependency-groups]
 dev = ["pytest>=8", "markdown>=3.5", "anyio>=4", "mcp>=2.4,<3", "bayesq>=0.3,<0.4; python_version >= '3.12'"]
+site = ["playwright>=1.40"]   # site/check.py tests the website in a browser
+
+[tool.uv]
+required-version = ">=0.6"    # older ones cannot read uv.lock
+# development needs mcp, so Python >= 3.11; the package itself also runs on 3.10
+environments = ["python_version >= '3.11'"]
 
 [project.urls]
 Homepage = "https://yamaceay.github.io/interplay/"

@@ -13,21 +13,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - run: pip install -e ".[dev]" build twine
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked
       - name: The tag matches the version
         run: |
-          version=$(python -c "import interplay; print(interplay.__version__)")
+          version=$(uv run --no-sync python -c "import interplay; print(interplay.__version__)")
           test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but version $version"; exit 1; }
-      - run: pytest -q
-      - run: python -m build
-      - run: twine check --strict dist/*
+      - run: uv run --no-sync pytest -q
+      - run: uv build
+      - run: uvx twine check --strict dist/*
       - name: The wheel works in a clean environment
         run: |
-          python -m venv /tmp/user
-          /tmp/user/bin/pip install "$(ls dist/*.whl)[mcp]"
+          uv venv --python 3.12 /tmp/user
+          uv pip install --python /tmp/user/bin/python "$(ls dist/*.whl)[mcp]"
           cd /tmp
           user/bin/interplay --version
           user/bin/interplay demo chicken

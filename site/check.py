@@ -1,7 +1,7 @@
 """Open the built site in a real browser and use it, as a visitor would.
 
-    pip install playwright && playwright install chromium
-    python site/build.py && python site/check.py [--shots DIR] [--chrome]
+    uv run --group site playwright install chromium            # not needed with --chrome
+    uv run python site/build.py && uv run --group site python site/check.py [--shots DIR] [--chrome]
 
 --chrome uses the installed Google Chrome. Needs the network: Python itself comes from a CDN.
 """

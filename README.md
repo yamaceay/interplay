@@ -32,7 +32,8 @@ pip install interplay            # core: numpy + scipy, Python >= 3.10
 pip install "interplay[mcp]"     # + MCP server (Python >= 3.11)
 ```
 
-To work on it, clone the repo, then `pip install -e ".[dev]"` and `pytest -q`.
+To work on it, clone the repo and run `uv run pytest -q`: [uv](https://docs.astral.sh/uv/) (0.6 or newer) sets
+everything up from `uv.lock`. Without uv: `pip install -e . --group dev` (pip 25.1 or newer), then `pytest -q`.
 What changed between versions: [CHANGELOG.md](https://github.com/yamaceay/interplay/blob/master/CHANGELOG.md).
 
 ## Command line
