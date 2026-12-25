@@ -1,11 +1,11 @@
 """Traits: players who care, positively or negatively, about each other's payoffs.
 
-Player i does not maximise the given ("material") payoff u_i but
+Player i does not maximize the given ("material") payoff u_i but
 
     v_i(s) = u_i(s) + sum_{j != i} theta_ij(s) * u_j(s).
 
-theta_ij > 0 is cooperative towards j, 0 selfish, < 0 spiteful. With every theta = 1
-all players maximise total payoff; with theta = -1 a 2-player game becomes zero-sum.
+theta_ij > 0 is cooperative toward j, 0 selfish, < 0 spiteful. With every theta = 1
+all players maximize total payoff; with theta = -1 a 2-player game becomes zero-sum.
 
 The trait may depend on the situation through ``rules``: "Row is generous, except when
 Col defects" is theta 0.8 plus the rule {"player": "Row", "when": {"Col": "Defect"},
@@ -22,7 +22,7 @@ possible but leaves mutual defection stable too, because nobody is ahead there. 
 Schmidt assume 0 <= guilt < 1 and guilt <= envy. Guilt of 1 or more is allowed but odd: such
 a player would throw away a lead rather than keep it, and results carry a ``note`` about it.
 
-``with_traits`` returns an ordinary Game, so every solver applies to it. Behaviour comes
+``with_traits`` returns an ordinary Game, so every solver applies to it. Behavior comes
 from v; what players actually receive is still u, so results report both.
 
 theta adds one player's payoffs to another's. It therefore needs cardinal payoffs in
@@ -54,7 +54,7 @@ def _index(names: Sequence[str], ref: Any, what: str) -> int:
 
 
 def _theta_matrix(game: Game, theta: Theta) -> np.ndarray:
-    """One number (everyone), one per player (towards all others), or theta[i][j]."""
+    """One number (everyone), one per player (toward all others), or theta[i][j]."""
     n = game.n
     try:
         T = np.asarray(theta, float)
@@ -242,7 +242,7 @@ def trait_sweep(game: Game, low: float | None = None, high: float = 1.0, theta: 
 
     ``what`` moves: "theta" (from -1 unless ``low`` is given), "envy" or "guilt" (from 0).
     The moving value t replaces that trait for every player in ``vary`` (default: all) and,
-    for theta, towards every player in ``toward`` (default: all). Everything else stays at
+    for theta, toward every player in ``toward`` (default: all). Everything else stays at
     ``theta``, ``envy`` and ``guilt``, and ``rules`` always win for theta.
 
     v is linear in t, so each pure profile is an equilibrium on one interval of t, found

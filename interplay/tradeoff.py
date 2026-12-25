@@ -1,9 +1,9 @@
-"""Pareto trade-offs: pick the outcome that favours player a or player b by a
+"""Pareto trade-offs: pick the outcome that favors player a or player b by a
 tunable amount, without ever leaving the Pareto frontier.
 
 The hyperparameter ``alpha`` in [0, 1] says how much the first named player is
-favoured: alpha = 1 is the best outcome for player a (ties broken in b's
-favour), alpha = 0 the best for b, alpha = 0.5 the balanced compromise.
+favored: alpha = 1 is the best outcome for player a (ties broken in b's
+favor), alpha = 0 the best for b, alpha = 0.5 the balanced compromise.
 
 Which outcomes are allowed (``over``):
 
@@ -15,12 +15,12 @@ Which outcomes are allowed (``over``):
   * ``"pure"``: all pure profiles (no incentive constraints, i.e. the social
     planner's view).
 
-Method: weighted Chebyshev scalarisation on payoffs normalised to the range
+Method: weighted Chebyshev scalarization on payoffs normalized to the range
 each player can get inside the allowed set,
 
-    minimise  max_i  w_i * (ideal_i - u_i) / range_i,
+    minimize  max_i  w_i * (ideal_i - u_i) / range_i,
 
-followed by a second stage that maximises the sum of normalised payoffs while
+followed by a second stage that maximizes the sum of normalized payoffs while
 keeping the first-stage value. The second stage is what guarantees the result
 is Pareto-optimal (not just weakly) among the allowed outcomes, for every player,
 including players with zero weight.
@@ -121,7 +121,7 @@ class _Polytope:
         return hi, lo
 
     def lexmax(self, order, tol=1e-9):
-        """Maximise u_order[0], then u_order[1] keeping the first, ..."""
+        """Maximize u_order[0], then u_order[1] keeping the first, ..."""
         extra_A, extra_b = np.zeros((0, self.N)), np.zeros(0)
         mu = None
         for i in order:
@@ -208,7 +208,7 @@ def _tradeoff_finite(game, over, w, tol):
 def pareto_tradeoff(game: Game, alpha: float = 0.5, players: Sequence[int] = (0, 1),
                     over: Over = "CE", weights: Sequence[float] | None = None,
                     tol: float = 1e-9) -> dict:
-    """Pareto-optimal outcome in ``over`` that favours ``players[0]`` by ``alpha``.
+    """Pareto-optimal outcome in ``over`` that favors ``players[0]`` by ``alpha``.
 
     ``weights`` (one per player) overrides ``alpha``/``players`` for n-player
     trade-offs. ``alpha`` is relative to ``over``: do not compare it across sets (see the
@@ -230,7 +230,7 @@ def pareto_tradeoff(game: Game, alpha: float = 0.5, players: Sequence[int] = (0,
                pareto_verified=bool(out["pareto_gap"] <= 1e-4 * max(1.0, float(np.ptp(game.U)))))
     if weights is None:
         out["alpha"] = float(alpha)
-        out["favours"] = game.players[players[0]]
+        out["favors"] = out["favours"] = game.players[players[0]]
     return out
 
 

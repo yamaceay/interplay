@@ -18,6 +18,7 @@ from scipy.linalg.blas import dger
 from scipy.optimize import linprog
 from scipy.sparse import coo_matrix, csr_matrix, hstack
 
+from .proof import _proof
 from .traits import _named
 from .tree import CHANCE, END, GameTree, _describe
 
@@ -28,12 +29,14 @@ def solve_zero_sum(tree: GameTree) -> dict:
     """Optimal play in a 2-player tree where the payoffs always add up to the same number.
 
     Returns ``value`` (what each player can guarantee, whatever the other does), one optimal
-    ``plan``, the expected ``payoffs`` and the ``gap``. The value is unique, the plan may not be.
+    ``plan``, the expected ``payoffs``, the ``proof`` (see proof.py) and the ``gap``,
+    the sum of what both could gain. The value is unique, the plan may not be.
     A situation that a player's own plan rules out is missing from it.
 
     Optimal means nobody can gain against this plan. Unlike ``subgame_perfect``, it doesn't
     promise the best reaction to mistakes, in situations that the plans never lead to:
     ``trembling_hand`` does."""
+    from .counterfactual import _Ends
     if tree.n != 2:
         raise ValueError(f"solve_zero_sum needs exactly 2 players, got {tree.n}")
     try:
@@ -42,7 +45,9 @@ def solve_zero_sum(tree: GameTree) -> dict:
         raise ValueError(f"solve_zero_sum needs {e}") from None
     out = _describe(tree, plan)
     del out["outcomes"]
-    return {"value": _named(tree, value), **out, "gap": gap, **({"notes": tree.notes} if tree.notes else {})}
+    ends = _Ends(tree)
+    x = [p.weights(np.concatenate([[1.0], *(plan.get(q, np.full(n, 1 / n)) for q, n in zip(p.infos, p.n))])) for p in ends.players]
+    return {"value": _named(tree, value), **out, "gap": gap, "proof": _proof(tree, "Nash", ends.could_gain(x)), **({"notes": tree.notes} if tree.notes else {})}
 
 
 class NotZeroSum(ValueError):
@@ -89,7 +94,7 @@ class _Part:
 
     def solution(self, x, y):
         """(expected value for every player, {situation: probabilities}, gap) of two weight vectors."""
-        (plan, x), (other, y) = _behaviour(self.parts[0], x), _behaviour(self.parts[1], y)
+        (plan, x), (other, y) = _behavior(self.parts[0], x), _behavior(self.parts[1], y)
         A, B = self.matrix(self.pay[:, 0]), self.matrix(self.pay[:, 1])
         gap = (_best_answer(self.parts[0], A @ y) - x @ (A @ y)) + (_best_answer(self.parts[1], B.T @ x) - x @ (B @ y))
         return (self.luck * x[self.rows] * y[self.cols]) @ self.V, {**plan, **other}, float(max(gap, 0.0))
@@ -218,7 +223,7 @@ def _flow(part, size):
     return coo_matrix((vals, (rows, cols)), shape=(len(part) + 1, size)).tocsr()
 
 
-def _behaviour(part, weights):
+def _behavior(part, weights):
     """Probabilities per situation, without solver noise, and the exact weights they imply."""
     plan, clean = {}, np.zeros(len(weights))
     clean[0] = 1.0

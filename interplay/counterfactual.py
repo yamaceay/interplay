@@ -1,4 +1,4 @@
-"""Learning to play big trees: counterfactual regret minimisation (CFR).
+"""Learning to play big trees: counterfactual regret minimization (CFR).
 
 The idea of ``regret_matching`` in dynamics.py, once per situation: each player keeps score of
 how much better every action would have done there, and plays the ones they regret not
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .proof import _proof
 from .traits import _named
 from .tree import CHANCE, END, GameTree, _said
 
@@ -104,13 +105,13 @@ def cfr(tree: GameTree, rounds: int = 2000, tol: float = 1e-4) -> dict:
       * ``plan``, ``payoffs``: the average play so far, later rounds counting more, at the check
         where ``gap`` was smallest. That is not always the last one;
       * ``could_gain``: how much each player could still gain against it, and ``gap``, the sum.
-        This is the proof: 0 would be an exact Nash equilibrium;
+        0 would be an exact Nash equilibrium. ``proof`` says the same in the form all solvers share;
       * ``rounds``: how many were played in all;
-      * ``converges``: True if the gap is sure to shrink towards 0 with more rounds, that is for
+      * ``converges``: True if the gap is sure to shrink toward 0 with more rounds, that is for
         two players whose payoffs always add up to the same number;
       * ``joint``: only if ``converges`` is False and ``gap`` stayed above ``tol``. The average of what
         is played *together* when all learn at the same time, with its ``payoffs`` and its ``gap`` to
-        a coarse correlated equilibrium. That gap shrinks towards 0 in every game. It is about
+        a coarse correlated equilibrium. That gap shrinks toward 0 in every game. It is about
         ignoring the advice from the start; ``learn_mediator`` also covers changing one's mind later.
 
     The whole tree is solved at once, so there is no promise about play after mistakes."""
@@ -133,8 +134,10 @@ def cfr(tree: GameTree, rounds: int = 2000, tol: float = 1e-4) -> dict:
     gap, joint = float(r["could_gain"].sum()), {}
     if gap > tol and not converges:
         together = _learn(game, rounds, tol, in_turn=False)
-        joint = {"joint": {"payoffs": _named(tree, together["joint_payoffs"]), "gap": float(together["joint_gap"])}}
-    return {**out, "could_gain": _named(tree, r["could_gain"]), "gap": gap, "converges": converges,
+        joint = {"joint": {"payoffs": _named(tree, together["joint_payoffs"]), "gap": float(sum(together["joint_could"])),
+                           "proof": _proof(tree, "coarse correlated", together["joint_could"])}}
+    return {**out, "could_gain": _named(tree, r["could_gain"]), "gap": gap,
+            "proof": _proof(tree, "Nash", r["could_gain"]), "converges": converges,
             "rounds": r["rounds"], **joint, **({"notes": tree.notes} if tree.notes else {})}
 
 
@@ -173,4 +176,4 @@ def _learn(game: _Ends, rounds: int, tol: float, in_turn: bool = True) -> dict:
                 break
     weight = total[0][0]
     joint = [max(p.values(h)[0] - e, 0.0) / weight for p, h, e in zip(P, heard, earned)]
-    return {"could_gain": best[0], "weights": best[1], "rounds": t, "joint_payoffs": earned / weight, "joint_gap": sum(joint)}
+    return {"could_gain": best[0], "weights": best[1], "rounds": t, "joint_payoffs": earned / weight, "joint_could": joint}

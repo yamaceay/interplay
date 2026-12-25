@@ -507,7 +507,7 @@ def learn_strategy(game: Game, player: str | int, history: Sequence[Sequence], t
         average, or ``noise`` if higher), so a clumsy player is not mistaken for a random one;
       * ``none_fit``: ``random_play`` is above 80%. Ignore the beliefs;
       * ``p_value``: the chance of at least that many misses if slips really happen at rate
-        ``noise``. If it is small although a candidate fits, raise ``noise`` towards ``slip_rate``.
+        ``noise``. If it is small although a candidate fits, raise ``noise`` toward ``slip_rate``.
 
     A few rounds can rarely rule everybody out."""
     i, names, rounds, L, *_ = _likelihoods(game, player, history, target, candidates, punishment, noise)

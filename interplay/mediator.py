@@ -18,6 +18,7 @@ from scipy.optimize import linprog
 from scipy.sparse import coo_matrix, csr_matrix, hstack, vstack
 
 from .counterfactual import _Ends
+from .proof import _proof
 from .traits import _named
 from .tree import GameTree, _table
 
@@ -69,15 +70,15 @@ class _Triggers:
 
 
 def _verdict(tree, triggers, gains) -> dict:
-    could = [max(float(g.max()), 0.0) for g in gains]
+    could, weak = [max(float(g.max()), 0.0) for g in gains], None
     out = {"could_gain": _named(tree, could), "gap": max(could, default=0.0)}
     if out["gap"] > 1e-7 * max(1.0, float(np.abs(tree.U).max())):
         i = int(np.argmax(could))
         s, p = int(gains[i].argmax()), triggers[i].p
         q = triggers[i].home[s]
         info = tree.infos[p.infos[q]]
-        out["weak_point"] = {"player": tree.players[i], "at": info.name, "told": info.actions[s - p.first[q]], "could_gain": could[i]}
-    return out
+        weak = out["weak_point"] = {"player": tree.players[i], "at": info.name, "told": info.actions[s - p.first[q]], "could_gain": could[i]}
+    return {**out, "proof": _proof(tree, "extensive-form correlated", could, weak)}
 
 
 def _results(tree, game, reach) -> dict:
@@ -240,7 +241,7 @@ def learn_mediator(tree: GameTree, rounds: int = 2000, tol: float = 1e-4, draws:
     The mediator picks one of the rounds in secret and gives the advice that players followed in it.
       * ``payoffs``, ``outcomes`` (unless there are more than 100): what happens if all obey;
       * ``gap``: the most anybody could gain by disobeying from some point on. This is the proof: it
-        shrinks towards 0 in every game, and 0 would be exact. It counts how rarely a point is
+        shrinks toward 0 in every game, and 0 would be exact. It counts how rarely a point is
         reached, so advice in rare situations can be worse;
       * ``could_gain``: the same per player, and ``weak_point``: where;
       * ``examples``: ``draws`` joint plans, drawn as the mediator would.

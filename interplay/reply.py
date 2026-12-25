@@ -81,7 +81,7 @@ def best_reply(game: Game, player: str | int, history: Sequence[Sequence], targe
     discounted averages from the coming round on. Returns
 
       * ``best_move`` and, for every move, its payoff ``this_round`` and its ``value`` if you
-        play optimally afterwards;
+        play optimally afterward;
       * ``value`` of the best plan, between ``without_watching`` (the best you could do if you
         never saw the other's moves) and ``if_known`` (if you were told their strategy now).
         ``value - without_watching`` is what learning from play is worth, and

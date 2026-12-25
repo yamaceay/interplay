@@ -30,7 +30,7 @@ MODULES = {                  # reference order and headings
     "game": "Games", "spec": "Game files", "dominance": "Dominance", "equilibria": "Equilibria",
     "tradeoff": "Pareto trade-offs", "bargaining": "Bargaining", "traits": "Traits", "bayesian": "Unknown traits",
     "repeated": "Repeated games", "reply": "Best reply", "sensitivity": "Uncertain payoffs",
-    "tree": "Game trees", "sequence": "Zero-sum trees", "ranges": "Uncertain payoffs in trees", "mistakes": "Play after mistakes", "mediator": "Advice from a mediator", "counterfactual": "Learning big trees", "dynamics": "Learning dynamics", "analyze": "Full report"}
+    "tree": "Game trees", "guide": "Which tree solver?", "proof": "What a proof says", "sequence": "Zero-sum trees", "ranges": "Uncertain payoffs in trees", "mistakes": "Play after mistakes", "mediator": "Advice from a mediator", "counterfactual": "Learning big trees", "dynamics": "Learning dynamics", "analyze": "Full report"}
 
 
 def lessons():
@@ -157,7 +157,7 @@ def build():
 
     page = lambda name: (SITE / "pages" / name).read_text()
     write("index.html", "interplay: game theory you can check", "Solve games, see why, and find the point where "
-          "behaviour changes. Runs in your browser.", page("index.html"), "home")
+          "behavior changes. Runs in your browser.", page("index.html"), "home")
     write("experiments.html", "Experiments · interplay", "Move a slider and watch cooperation appear or collapse.",
           page("experiments.html"), "experiments", ["runtime", "panels", "tree", "experiments"])
     write("playground.html", "Playground · interplay", "Type in your own game and solve it in the browser.",

@@ -190,18 +190,18 @@ With 3 to 6, sharing is always better than fighting, so the exact number doesn't
 
 ### Too big to solve exactly
 
-`cfr` learns by playing a game against itself, thousands of times. It's an approximation, so look at the `gap`: what both players together could still gain by playing better.
+`cfr` learns by playing a game against itself, thousands of times. It's an approximation, so look at the `proof`: the most a player could still gain by playing better.
 
 ```python
 big = ip.library.leduc_tree(house=0.05)
-for rounds in (10, 100, 1000):
-    print(f"{rounds} rounds: gap {ip.cfr(big, rounds)['gap']:.4f}")
+for rounds in (10, 30, 100):
+    print(f"{rounds} rounds: at most {ip.cfr(big, rounds)['proof']['most']:.3f} to gain")
 ```
 
 ```output
-10 rounds: gap 0.9523
-100 rounds: gap 0.0197
-1000 rounds: gap 0.0003
+10 rounds: at most 0.566 to gain
+30 rounds: at most 0.093 to gain
+100 rounds: at most 0.015 to gain
 ```
 
 ### A mediator with a secret code
@@ -232,6 +232,70 @@ with mediator: {'Student': 4.0, 'Professor': 6.0}
 
 The mediator secretly picks a code, X or Y, and tells the professor to hire whoever sends it. Good students are always told the code. Bad ones are told the wrong signal one time in three, and don't know it. So the code means something, and everybody does best by following the advice.
 
-This is called an *extensive-form correlated equilibrium*. For large trees, `ip.learn_mediator` finds approximate advice.
+This is called an *extensive-form correlated equilibrium*. It sits strictly between two others. Here is the best that the professor can get in each:
+
+```python
+table = hiring.to_game()
+for name, best in [
+    ("told the whole plan at the start", ip.correlated_equilibrium(table, "CE", [0, 1])[1]),
+    ("told move by move, by a mediator", ip.mediator(hiring, [0, 1])["payoffs"].values()),
+    ("must accept before hearing it   ", ip.correlated_equilibrium(table, "CCE", [0, 1])[1]),
+]:
+    print(name, [round(float(x), 2) for x in best])
+```
+
+```output
+told the whole plan at the start [0.0, 6.0]
+told move by move, by a mediator [3.5, 6.5]
+must accept before hearing it    [2.5, 7.5]
+```
+
+The less you know when you decide whether to obey, the fewer ways you have to cheat, and the more a mediator can achieve.
+
+For large trees, `ip.learn_mediator` finds approximate advice.
+
+### Which one do I need?
+
+You don't have to know. `ip.analyze` looks at a tree, picks the solver that fits, and adds what else is worth knowing:
+
+```python
+report = ip.analyze(hiring)
+print(report["solver"], "because", report["why"])
+print(ip.to_markdown(report))
+```
+
+```output
+subgame_perfect because moves are hidden, but every part that is a game of its own is small enough for exact methods
+# Game tree: Student vs Professor  (4 situations, 8 ends; luck, hidden moves)
+
+Solved with `subgame_perfect`: moves are hidden, but every part that is a game of its own is small enough for exact methods.
+
+## Equilibria (6)
+- **Student 0, Professor 6** (5 more with the same payoffs)
+  - Student: good: X; bad: X
+  - Professor: sees X: reject; sees Y: reject
+  - proof (subgame perfect): nobody gains by switching plans in any part of the tree that is a game of its own
+
+## If everybody slips now and then (each action with probability 0.001)
+- **Student 0, Professor 6** (3 more with the same payoffs)
+  - Student: good: Y; bad: Y
+  - Professor: sees X: reject; sees Y: reject
+  - proof (extensive-form perfect): nobody gains by changing what to do in any single situation, once there, if everybody slips now and then
+
+## With a mediator
+- Best total with private advice: Student 4, Professor 6
+  - proof (extensive-form correlated): nobody gains by following the advice up to any point and then doing anything else
+
+## Other questions, other solvers
+- `solve_zero_sum` ✗ What can each player guarantee? (needs two players whose payoffs always add up to the same number)
+- `trembling_hand` ✓ What if somebody makes a mistake? (also covers situations inside hidden parts)
+- `cfr` ✓ What is a good plan, roughly? (fits every tree; but an exact method fits too)
+- `possible_play` ✗ What can happen if payoffs are uncertain? (needs a tree in which nothing is hidden)
+- `tree_sweep` ✗ At which level of kindness, envy or guilt does play change? (needs a tree in which nothing is hidden)
+- `mediator` ✓ What could private advice achieve? (16 joint plans; the limit is 20000)
+- `learn_mediator` ✓ What is advice that everybody wants to follow, roughly? (fits every tree; but mediator finds the best one)
+```
+
+Every result has a `proof` that says which ways of deviating were ruled out, and the most anybody could still gain.
 
 **Try it:** `ip.library.entry_tree()` is a newcomer facing the threat of a price war. Is the threat empty?

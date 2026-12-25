@@ -1,6 +1,6 @@
 """interplay -- a certificate-producing game theory toolkit for finite games.
 
-The organising idea ("deviation ansatz"): every concept is a quantified linear
+The organizing idea ("deviation ansatz"): every concept is a quantified linear
 statement about deviation gains D_i[a->b](s_-i) = u_i(b, s_-i) - u_i(a, s_-i).
 See deviation.py for the table.
 """
@@ -29,6 +29,6 @@ from .mistakes import trembling_hand
 from .analyze import analyze, to_markdown
 from . import library
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 
 __all__ = [n for n in dir() if not n.startswith("_")]

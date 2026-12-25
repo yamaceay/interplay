@@ -56,7 +56,7 @@ def test_rules_are_local_and_later_ones_win():
 
 
 @pytest.mark.parametrize("seed", range(5))
-def test_intervals_contain_every_realisation(seed):
+def test_intervals_contain_every_realization(seed):
     rng = np.random.default_rng(seed)
     lo = rng.uniform(-5, 5, (2, 3, 2)); hi = lo + rng.uniform(0, 2, lo.shape)
     g = Game((lo + hi) / 2, U_low=lo, U_high=hi)

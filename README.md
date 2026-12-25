@@ -15,12 +15,12 @@ margin, the belief that makes a strategy a best response, the equilibrium gap.
 | **Dominance** | strict / weak, by pure or **mixed** strategies, with a margin (how much payoff noise the conclusion survives) and belief witnesses for undominated strategies |
 | **Iterated elimination** | strict elimination (order-independent), iterated admissibility, and the graph of **every** weak-elimination order with all of its distinct end states |
 | **Equilibria** | pure Nash (n players), all mixed Nash of 2-player games by support enumeration, correlated / coarse correlated equilibria by LP, Stackelberg commitment, maxmin |
-| **Pareto trade-offs** | `pareto_tradeoff(game, alpha)`: the outcome that favours player a (α→1) or player b (α→0) and stays on the Pareto frontier, over CE, CCE, Nash or pure profiles; plus the exact frontier |
+| **Pareto trade-offs** | `pareto_tradeoff(game, alpha)`: the outcome that favors player a (α→1) or player b (α→0) and stays on the Pareto frontier, over CE, CCE, Nash or pure profiles; plus the exact frontier |
 | **Bargaining** | `bargaining_solution(game, rule, alpha)`: asymmetric Nash, Kalai–Smorodinsky or egalitarian split of the gains over a disagreement point, over CE, CCE or all lotteries (`hull`), with an optimality certificate for the Nash rule |
-| **Traits** | cooperative, selfish or spiteful players: each values own payoff + θ × others' payoffs, with θ per pair and per situation, minus envy and guilt over unequal outcomes; `trait_sweep` finds the exact point where behaviour changes |
-| **Unknown traits** | players know their own trait but only the odds of the others': Bayes–Nash equilibria by type, and `belief_sweep` for the exact probability at which behaviour changes; correlated types supported |
+| **Traits** | cooperative, selfish or spiteful players: each values own payoff + θ × others' payoffs, with θ per pair and per situation, minus envy and guilt over unequal outcomes; `trait_sweep` finds the exact point where behavior changes |
+| **Unknown traits** | players know their own trait but only the odds of the others': Bayes–Nash equilibria by type, and `belief_sweep` for the exact probability at which behavior changes; correlated types supported |
 | **Repeated games** | how patient players must be to sustain a profile (`critical_discount`), whether tit-for-tat, grim trigger etc. are equilibria with credible threats, folk-theorem checks, `learn_strategy`: which strategy is the other player using?, and `best_reply`: what to do about it, and whether testing them is worth it |
-| **Game trees** | who moves when, with luck and hidden information: subgame-perfect equilibria, which threats are empty and why (`empty_threats`), and the exact trait level at which a threat becomes real (`tree_sweep`); `solve_zero_sum` for bigger two-player games such as small poker, with a proof of optimality; `trembling_hand` for good play after mistakes; `cfr` for big trees and three or more players; `possible_play` when payoffs are only known as ranges; `mediator` for the best that private advice can achieve |
+| **Game trees** | who moves when, with luck, hidden moves and uncertain payoffs: which plans hold up, which threats are empty, and what mistakes, traits or a mediator change. `analyze(tree)` picks the solver; see [Game trees](#which-solver-for-which-tree) |
 | **Payoff uncertainty** | payoffs as `[low, high]` intervals: which conclusions are robust, and the few payoffs worth pinning down to settle the rest |
 | **Learning dynamics** | regret matching (→ CCE), swap regret (→ CE), fictitious play, replicator, logit QRE |
 | **MCP server** | all of the above as read-only tools for any MCP client |
@@ -47,7 +47,7 @@ interplay eliminate examples/legacy_4x4.json --strict      # IESDS with mixed do
 interplay tradeoff examples/price_war_spec.json --alpha 0.8 --over CE
 interplay tradeoff examples/price_war_spec.json --frontier --over CE
 interplay bargain examples/price_war_spec.json --rule nash --alpha 0.6 --over hull
-interplay traits examples/price_war_spec.json --sweep -1 1   # at which θ does behaviour change?
+interplay traits examples/price_war_spec.json --sweep -1 1   # at which θ does behavior change?
 interplay traits examples/price_war_spec.json --sweep 0 1 --what guilt
 interplay beliefs examples/price_war_spec.json \
   --types '[{"name": "kind", "theta": 0.5}, {"name": "selfish", "theta": 0}]'
@@ -55,6 +55,8 @@ interplay repeat examples/price_war_spec.json --target Premium Premium
 interplay repeat examples/price_war_spec.json --target Premium Premium --strategies tit_for_tat
 interplay reply examples/price_war_spec.json --target Premium Premium --delta 0.8 \
   --history '[["Discount", "Premium"], ["Premium", "Discount"]]'
+interplay analyze tree.json                                  # a game tree: picks the solver and explains
+interplay demo kuhn                                          # the same for a built-in tree
 interplay tree ultimatum --sweep 0 1 --what envy             # when does the threat to refuse become real?
 interplay tree leduc --zero-sum                              # optimal play in a small poker game
 interplay tree kuhn --slip 0.001                             # ... that also makes sense after mistakes
@@ -171,7 +173,7 @@ where the house keeps 5% of every pot.
 ip.trembling_hand(ip.library.kuhn_tree())                    # good play even after mistakes, in every situation
 ip.trembling_hand(ip.library.kuhn_tree(), own_slips=False)   # ... by players who don't fear their own later mistakes
 big = ip.library.leduc_tree(house=0.05, ranks=6)             # too big for exact methods, and not zero-sum
-ip.cfr(big, rounds=500)["gap"]                               # what both together could still gain
+ip.cfr(big, rounds=500)["proof"]["most"]                     # the most a player could still gain
 ```
 
 Not sure about a payoff? Give a range, `[low, high]`. Each equilibrium then says if it is `robust`, and `possible_play`
@@ -188,11 +190,46 @@ A mediator who gives everybody private advice, move by move, can sometimes do be
 
 ```python
 ip.mediator(market)["payoffs"]                               # the best advice that everybody wants to follow
-ip.learn_mediator(ip.library.leduc_tree(house=0.05), rounds=200)["gap"]   # approximate advice for large trees
+ip.learn_mediator(ip.library.leduc_tree(house=0.05), rounds=200)["proof"]["most"]   # approximate advice for large trees
 ```
 
-Which one to use: `subgame_perfect` first; `solve_zero_sum` for big two-player trees where one wins what the other
-loses; `trembling_hand` when play after mistakes matters; `cfr` for what is left, with an approximate answer.
+### Which solver for which tree?
+
+`ip.analyze(tree)` decides that for you and says why (`print(ip.to_markdown(ip.analyze(tree)))`). To choose yourself:
+
+| question | function | fits |
+|---|---|---|
+| What happens if nobody believes empty threats? | `subgame_perfect`, `empty_threats` | every tree without hidden moves; otherwise small or medium parts |
+| What can each player guarantee? | `solve_zero_sum` | two players, one wins what the other loses; also large trees |
+| What if somebody makes a mistake? | `trembling_hand` | two players; adds something if moves are hidden |
+| What can happen if payoffs are uncertain? | `possible_play` | no hidden moves (`robust` in `subgame_perfect` works with them) |
+| When do kindness, envy or guilt change play? | `tree_sweep` | no hidden moves |
+| What could private advice achieve? | `mediator` | up to 20,000 joint plans |
+| What is a good plan, roughly? | `cfr` | every tree, also very large ones |
+| What is good advice, roughly? | `learn_mediator` | every tree, also very large ones |
+
+### What a proof says
+
+Every tree solver returns a `proof` with the same fields, computed by a separate pass through the tree:
+
+```python
+ip.solve_zero_sum(ip.library.kuhn_tree())["proof"]
+# {"equilibrium": "Nash", "rules_out": "switching to any other plan at the start",
+#  "could_gain": {"Ann": 0.0, "Bob": 0.0}, "most": 0.0, "share": 0.0, "exact": True}
+```
+
+`most` is the largest gain that any player has left, and `share` puts it in relation to the payoff range. (Subgame perfection
+is checked one part at a time: 0 means nobody can gain at all, but gains in several parts could add up.) The kinds of
+equilibrium differ only in which deviations they rule out:
+
+| `equilibrium` | nobody gains by | from |
+|---|---|---|
+| Nash | switching to any other plan at the start | `solve_zero_sum`, `cfr` |
+| subgame perfect | switching plans in any part that is a game of its own | `subgame_perfect` |
+| extensive-form perfect | changing what to do in any situation, if everybody slips now and then | `trembling_hand` |
+| quasi-perfect | the same, but without fearing their own later slips | `trembling_hand(own_slips=False)` |
+| coarse correlated | ignoring the advice from the start | `cfr` (`joint`) |
+| extensive-form correlated | following the advice up to any point, then doing anything else | `mediator`, `learn_mediator` |
 
 ## Game formats
 
@@ -220,11 +257,11 @@ Tools: `analyze_game`, `check_strategy`, `eliminate_dominated`, `elimination_ord
 `find_equilibria`, `correlated_equilibrium`, `pareto_tradeoff`, `pareto_frontier`,
 `bargaining_solution`, `apply_traits`, `trait_sweep`, `unknown_traits`,
 `belief_sweep`, `repeated_game`, `repeated_strategies`, `learn_strategy`, `best_reply`,
-`solve_tree`, `solve_zero_sum_tree`, `trembling_hand`, `learn_tree`, `mediate_tree`, `tree_sweep`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
+`analyze_tree`, `solve_tree`, `solve_zero_sum_tree`, `trembling_hand`, `learn_tree`, `mediate_tree`, `tree_sweep`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
 Resources: `interplay://schema/game-spec`, `interplay://library/{name}`.
-Every tool takes `game` as a GameSpec, a compact tensor, or a library game name; the six tree tools take a `tree`.
+Every tool takes `game` as a GameSpec, a compact tensor, or a library game name; the seven tree tools take a `tree`.
 
-## The organising idea
+## The organizing idea
 
 For player *i*, `D_i[a→b](s₋ᵢ) = u_i(b,s₋ᵢ) − u_i(a,s₋ᵢ)` is the gain from switching from *a* to *b*.
 Dominance, never-best-response, CE, CCE and Nash are all linear (Nash: bilinear) conditions
@@ -238,6 +275,7 @@ of the same conditions. The rest of the package changes the payoffs, not the ide
   That is a polynomial condition in δ (`patience_sweep`).
 - **Game trees** ask for the conditions again in every part that is a game of its own (`subgame_perfect`),
   or in every single situation (`trembling_hand`, and as regrets in `cfr`).
+- **Mediators** ask for them after every piece of advice (`mediator`). For all of these, `proof` reports the largest gain that is left.
 - **Interval payoffs** ask for the same conditions at the worst case of every gain.
 
 See `interplay/deviation.py`.

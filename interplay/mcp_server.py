@@ -33,6 +33,7 @@ from .analyze import analyze, to_markdown
 from .bargaining import bargaining_solution
 from .bayesian import bayes_nash, belief_sweep, unknown_traits
 from .counterfactual import cfr
+from .guide import _analyze_tree
 from .mediator import learn_mediator, mediator
 from .mistakes import _trembling
 from .output import tidy
@@ -77,7 +78,7 @@ class TraitRule(BaseModel):
     model_config = ConfigDict(extra="forbid")
     player: str | int = Field(description="Whose trait this is (name or index).")
     theta: float = Field(allow_inf_nan=False, description="The trait value while the rule applies.")
-    toward: str | int | None = Field(None, description="Towards which player; default everyone else.")
+    toward: str | int | None = Field(None, description="Toward which player; default everyone else.")
     when: dict[str, str | int] = Field(default_factory=dict, description="Outcomes it applies to, as "
                                        "{player: strategy}, e.g. {\"Col\": \"Defect\"}; default always.")
 
@@ -86,7 +87,7 @@ class TypeRule(BaseModel):
     """Overrides this type's trait in some outcomes; later rules win."""
     model_config = ConfigDict(extra="forbid")
     theta: float = Field(allow_inf_nan=False)
-    toward: str | int | None = Field(None, description="Towards which player; default everyone else.")
+    toward: str | int | None = Field(None, description="Toward which player; default everyone else.")
     when: dict[str, str | int] = Field(default_factory=dict, description="{player: strategy}; default always.")
 
 
@@ -336,10 +337,10 @@ def pareto_tradeoff_tool(
     over: Literal["CE", "CCE", "nash", "pure"] = "CE",
     weights: Annotated[list[float] | None, Field(description="Optional: one non-negative weight per player; overrides alpha/player_a/player_b")] = None,
 ) -> dict[str, Any]:
-    """Pick the Pareto-optimal outcome that favours player_a over player_b by alpha.
+    """Pick the Pareto-optimal outcome that favors player_a over player_b by alpha.
     `over` is the allowed set: correlated equilibria (CE), coarse correlated (CCE),
-    Nash equilibria (nash), or all pure profiles (pure). Uses normalised weighted
-    Chebyshev scalarisation plus a Pareto-improvement stage; pareto_gap = 0 means
+    Nash equilibria (nash), or all pure profiles (pure). Uses normalized weighted
+    Chebyshev scalarization plus a Pareto-improvement stage; pareto_gap = 0 means
     the result was verified Pareto-optimal within the set."""
     g, ordinal = _game(game)
     if over != "pure":
@@ -401,7 +402,7 @@ def _rules(rules: list[TraitRule] | None) -> list[dict]:
 @mcp.tool(annotations=READ_ONLY)
 def apply_traits(game: GameArg, theta: ThetaArg = 0.0, rules: RulesArg = None,
                  envy: EnvyArg = 0.0, guilt: GuiltArg = 0.0) -> dict[str, Any]:
-    """Model cooperative, selfish, spiteful or fairness-minded players: each maximises own
+    """Model cooperative, selfish, spiteful or fairness-minded players: each maximizes own
     payoff + theta * others' payoffs - envy * (how far behind) - guilt * (how far ahead). Returns the Nash equilibria with both the material
     `payoffs` players receive and the `adjusted_payoffs` they act on, plus
     `adjusted_game`, a GameSpec to pass to any other tool. `rules` make the trait
@@ -422,14 +423,14 @@ def trait_sweep_tool(
     low: Annotated[float | None, Field(ge=-100, le=100, description="Default -1 for theta, 0 for envy and guilt")] = None,
     high: Annotated[float, Field(ge=-100, le=100)] = 1.0,
     vary: Annotated[list[str | int] | None, Field(description="Players whose trait moves; default all")] = None,
-    toward: Annotated[list[str | int] | None, Field(description="Towards which players it moves; default all")] = None,
+    toward: Annotated[list[str | int] | None, Field(description="Toward which players it moves; default all")] = None,
     theta: ThetaArg = 0.0,
     rules: RulesArg = None,
     envy: EnvyArg = 0.0,
     guilt: GuiltArg = 0.0,
     what: Annotated[Literal["theta", "envy", "guilt"], Field(description="Which trait moves")] = "theta",
 ) -> dict[str, Any]:
-    """At which level of kindness, envy or guilt does behaviour change? Moves the trait
+    """At which level of kindness, envy or guilt does behavior change? Moves the trait
     `what` from low to high and returns the exact thresholds, and between them the pure Nash
     equilibria and strictly dominant strategies. Everything else stays at
     `theta`, `envy` and `guilt`; `rules` always win for theta. Payoffs shown are material. Mixed equilibria are
@@ -476,7 +477,7 @@ def belief_sweep_tool(
     low: Annotated[float, Field(ge=0, le=1)] = 0.0,
     high: Annotated[float, Field(ge=0, le=1)] = 1.0,
 ) -> dict[str, Any]:
-    """How sure must players be that the other is, say, cooperative before behaviour
+    """How sure must players be that the other is, say, cooperative before behavior
     changes? Moves the probability of one type and returns the exact thresholds and
     the pure Bayes-Nash equilibria (each type's action) between them. Types must be
     independent. Mixed equilibria are not tracked: use unknown_traits."""
@@ -602,6 +603,21 @@ def _tree(obj):
     if tree.n > MAX_PLAYERS or len(tree.nodes) > MAX_TREE_NODES:
         raise ToolError(f"at most {MAX_PLAYERS} players and {MAX_TREE_NODES} nodes supported")
     return tree
+
+
+@mcp.tool(annotations=READ_ONLY)
+def analyze_tree(tree: TreeArg, format: Literal["json", "markdown"] = "json",
+                 theta: ThetaArg = 0.0, envy: EnvyArg = 0.0, guilt: GuiltArg = 0.0) -> dict[str, Any]:
+    """Start here for a game tree. Picks the solver that fits and says why, and returns its result
+    with a `proof`: which deviations were ruled out and the `most` anybody could still gain. Adds
+    empty threats, uncertain payoffs, play after mistakes and what a mediator could achieve, where
+    they apply. `solvers` lists the question each of the other tree tools answers, and if it fits."""
+    t = _tree(tree)
+    try:
+        rep = _analyze_tree(t.with_traits(theta, envy, guilt), max_rows=MAX_TREE_ROWS, rounds=1000)
+    except (ValueError, RuntimeError) as e:
+        raise ToolError(str(e)) from None
+    return {"markdown": to_markdown(rep)} if format == "markdown" else _jsonable(rep)
 
 
 @mcp.tool(annotations=READ_ONLY)

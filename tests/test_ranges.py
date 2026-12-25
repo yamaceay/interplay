@@ -149,7 +149,7 @@ def test_questions_and_robustness_in_plain_cases():
     assert out["questions"][-1] == ("How good is 'share' for Old (after enter)? Somewhere from 1 to 6. "
                                     "From 2 on it is certainly the best move. Below 2 it certainly isn't.")
     eq, = ip.subgame_perfect(open_)["equilibria"]
-    assert not eq["robust"] and eq["weak_point"] == {"player": "Old", "from": "enter", "could_gain": 1}
+    assert not eq["robust"] and eq["weak_point"] == {"player": "Old", "at": "enter", "from": "enter", "could_gain": 1}
 
 
 def test_single_numbers_work_too():

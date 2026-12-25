@@ -8,7 +8,7 @@ Payoffs are rarely known exactly. Every payoff may be an interval [low, high]:
     uncertainty breaks it, how much it must shrink, and the threshold value
     that settles it. Sorted cheapest-to-settle first;
   * `questions`: the same targets phrased as plain-language questions, so a
-    modeller knows which few numbers are worth pinning down.
+    modeler knows which few numbers are worth pinning down.
 """
 from __future__ import annotations
 

@@ -236,7 +236,7 @@ def normal_form(bg: BayesianGame) -> Game:
 
 # ---------------------------------------------------------------- equilibria
 def _describe(bg: BayesianGame, sigma, W) -> dict:
-    """Payoffs of a behavioural profile; sigma[i][k] = distribution of type k's action."""
+    """Payoffs of a behavioral profile; sigma[i][k] = distribution of type k's action."""
     games = {t: Game(bg.U[t]) for t in np.ndindex(*bg.prior.shape)}
     play = {t: [sigma[i][k] for i, k in enumerate(t)] for t in games}
     acts = {t: g.expected_payoffs(play[t]) for t, g in games.items()}
@@ -291,7 +291,7 @@ def _mixed_2p(bg: BayesianGame, W) -> list | None:
         return None
 
     def opponent_plan(i, own, opp):
-        """j's behaviour on supports ``opp`` that makes i's supports ``own`` optimal."""
+        """j's behavior on supports ``opp`` that makes i's supports ``own`` optimal."""
         j, N = 1 - i, T[1 - i] * m[1 - i]
         eq, ub = [], []
         for l in range(T[j]):
@@ -351,7 +351,7 @@ def bayes_nash(bg: BayesianGame) -> dict:
 # -------------------------------------------------------------------- beliefs
 def belief_sweep(bg: BayesianGame, type_name: str, vary: Sequence[str | int] | None = None,
                  low: float = 0.0, high: float = 1.0) -> dict:
-    """How sure must players be that others are of type ``type_name`` before behaviour changes?
+    """How sure must players be that others are of type ``type_name`` before behavior changes?
 
     The probability q of that type moves from ``low`` to ``high`` for each player in ``vary``
     (default: everyone who has it and at least one other type); their other types keep

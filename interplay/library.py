@@ -79,7 +79,7 @@ def travelers_dilemma(low: int = 2, high: int = 10, bonus: int = 2) -> Game:
 
 
 def cournot(quantities=range(0, 7), a: float = 12, c: float = 0) -> Game:
-    """Discretised Cournot duopoly, price = a - Q. Dominance-solvable to the Cournot point."""
+    """Discretized Cournot duopoly, price = a - Q. Dominance-solvable to the Cournot point."""
     q = list(quantities)
     m = len(q)
     U = np.zeros((m, m, 2))

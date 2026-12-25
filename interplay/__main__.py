@@ -34,7 +34,7 @@ from .sequence import solve_zero_sum
 from .spec import SpecError, game_to_spec, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
 from .traits import trait_equilibria, trait_sweep
-from .tree import _report, load_tree, tree_sweep
+from .tree import GameTree, _report, load_tree, tree_sweep
 
 
 def _print_json(out):
@@ -42,9 +42,14 @@ def _print_json(out):
     print()
 
 
-def _load(path: str) -> Game:
+def _load(path: str, trees: bool = False) -> Game | GameTree:
     with open(path) as f:
-        return load_game(json.load(f))[0]
+        spec = json.load(f)
+    if isinstance(spec, dict) and "root" in spec:
+        if not trees:
+            raise SpecError("this is a game tree; use 'interplay analyze' or 'interplay tree'")
+        return load_tree(spec)
+    return load_game(spec)[0]
 
 
 def _eliminate(game: Game, strict: bool):
@@ -68,12 +73,12 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="interplay", description="Game theory for finite games.")
     p.add_argument("--version", action="version", version=f"interplay {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
-    a = sub.add_parser("analyze", help="full report"); a.add_argument("path")
+    a = sub.add_parser("analyze", help="full report on a table or a tree; picks the right solver for a tree"); a.add_argument("path")
     a.add_argument("--json", action="store_true")
     e = sub.add_parser("eliminate", help="iterated elimination of dominated strategies")
     e.add_argument("path"); e.add_argument("--strict", action="store_true",
                                            help="strict dominance by mixed strategies (order-independent)")
-    t = sub.add_parser("tradeoff", help="Pareto-optimal outcome favouring one player")
+    t = sub.add_parser("tradeoff", help="Pareto-optimal outcome favoring one player")
     t.add_argument("path"); t.add_argument("--alpha", type=float, default=0.5)
     t.add_argument("--over", choices=["CE", "CCE", "nash", "pure"], default="CE")
     t.add_argument("--players", type=int, nargs=2, default=[0, 1], metavar=("A", "B"))
@@ -144,7 +149,7 @@ def main(argv=None):
     args = p.parse_args(argv)
 
     if args.cmd == "demo" and args.name == "list":
-        print("\n".join(f"{k}: {(v.__doc__ or '').strip()}" for k, v in library.ALL.items()))
+        print("\n".join(f"{k}: {(v.__doc__ or '').strip().splitlines()[0]}" for k, v in {**library.ALL, **library.TREES}.items()))
         return
     if args.cmd == "tree":
         if args.path == "list":
@@ -173,13 +178,13 @@ def main(argv=None):
         return
     try:
         if args.cmd == "demo":
-            if args.name not in library.ALL:
+            if args.name not in library.ALL and args.name not in library.TREES:
                 p.error(f"unknown demo {args.name!r}; try 'interplay demo list'")
-            game = library.ALL[args.name]()
+            game = {**library.ALL, **library.TREES}[args.name]()
         elif args.cmd == "random":
             game = Game.random(args.shape, seed=args.seed)
         else:
-            game = _load(args.path)
+            game = _load(args.path, trees=args.cmd == "analyze")
     except (OSError, json.JSONDecodeError, SpecError) as exc:
         p.error(str(exc))
 

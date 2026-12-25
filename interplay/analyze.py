@@ -9,6 +9,8 @@ from . import dominance as D
 from . import equilibria as E
 from .sensitivity import elicitation_targets, questions, robust_vs_nominal
 from .game import Game
+from .guide import _analyze_tree, _tree_markdown
+from .tree import GameTree
 
 
 def _fmt_mix(mix: dict) -> str:
@@ -22,7 +24,15 @@ def _red(r: D.Reduction) -> dict:
             "rounds": [[c.to_dict() for c in rnd] for rnd in r.rounds]}
 
 
-def analyze(game: Game, graph_limit: int = 5000, mixed_ne_limit: int = 14) -> dict:
+def analyze(game: Game | GameTree, graph_limit: int = 5000, mixed_ne_limit: int = 14) -> dict:
+    """The full report on a payoff table or a game tree, as a JSON-able dict; ``to_markdown`` makes
+    it readable.
+
+    For a tree, it picks the solver that fits (``solver``, ``why``), gives its ``result``, and adds
+    empty threats, uncertain payoffs, play after mistakes and what a mediator could achieve, where
+    they apply. ``solvers`` lists the question that each of the others answers, and if it fits."""
+    if isinstance(game, GameTree):
+        return _analyze_tree(game)
     g = game.nominal()
     rep: dict = {"game": {"players": g.players, "strategies": g.strategies, "shape": list(g.shape),
                           "constant_sum": E.is_constant_sum(g)}}
@@ -85,6 +95,8 @@ def analyze(game: Game, graph_limit: int = 5000, mixed_ne_limit: int = 14) -> di
 
 
 def to_markdown(rep: dict) -> str:
+    if "tree" in rep:
+        return _tree_markdown(rep)
     L = []
     G = rep["game"]
     L.append(f"# Game: {' vs '.join(G['players'])}  (shape {tuple(G['shape'])}"
