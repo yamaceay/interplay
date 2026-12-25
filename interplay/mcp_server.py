@@ -626,7 +626,8 @@ def solve_tree(tree: TreeArg, theta: ThetaArg = 0.0, envy: EnvyArg = 0.0, guilt:
 @mcp.tool(annotations=READ_ONLY)
 def solve_zero_sum_tree(tree: TreeArg, theta: ThetaArg = 0.0, envy: EnvyArg = 0.0, guilt: GuiltArg = 0.0) -> dict[str, Any]:
     """Optimal play in a 2-player tree where one player wins what the other loses, such as
-    poker, including bluffs. Handles trees far too big for solve_tree. Returns the `value`
+    poker, including bluffs. Faster and with a proof, where solve_tree also looks for other
+    equilibria and empty threats. Returns the `value`
     each player can guarantee, one optimal `plan`, and `gap`, what the players could still
     gain by deviating (0 = exact). Not necessarily the best reaction to mistakes."""
     t = _tree(tree)

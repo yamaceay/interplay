@@ -7,7 +7,7 @@ import pytest
 
 import interplay as ip
 from interplay import library as lib
-from test_tree import flat, small, value
+from test_tree import flat, is_subgame_perfect, small, subgames, value
 
 
 def zero_sum(x, total=0.0):
@@ -60,8 +60,8 @@ def test_leduc_poker():
     assert len(tree.infos) == 288                       # as in the literature
     out = ip.solve_zero_sum(tree)
     assert out["value"]["Ann"] == pytest.approx(-0.0856, abs=1e-4) and out["gap"] < 1e-7
-    with pytest.raises(ValueError, match="solve_zero_sum"):
-        ip.subgame_perfect(tree)
+    eq, = ip.subgame_perfect(tree)["equilibria"]
+    assert eq["payoffs"]["Ann"] == pytest.approx(out["value"]["Ann"])
 
 
 def test_agrees_with_subgame_perfect_on_one_card_poker():
@@ -84,7 +84,50 @@ def test_what_it_does_not_do():
     with pytest.raises(ValueError, match="exactly 2 players"):
         ip.solve_zero_sum(ip.load_tree({"players": ["A"], "root": {"payoffs": [1]}}))
     assert ip.solve_zero_sum(ip.load_tree({"players": ["A", "B"], "root": {"payoffs": [1, 2]}}))["value"] == {"A": 1, "B": 2}
-    assert "solve_zero_sum" in ip.subgame_perfect(lib.kuhn_tree())["notes"][0]
+
+
+# ------------------------------------------- zero-sum parts of other trees
+@pytest.mark.parametrize("seed", range(25))
+def test_zero_sum_parts_of_random_trees(seed, monkeypatch):
+    """With tables all but forbidden, the linear program has to do every hidden part."""
+    spec, every = small(500 + seed, 2, 4, True, ints=seed % 2 > 0)
+    spec["root"] = zero_sum(spec["root"], 1.0)
+    tree, parts = ip.load_tree(spec), subgames(spec["root"])
+    normal = ip.subgame_perfect(tree)["equilibria"][0]["payoffs"]
+    for limit in ("support", "plans"):
+        if limit == "plans":
+            monkeypatch.setattr("interplay.tree.MAX_PLANS", 1)
+        for eq in ip.subgame_perfect(tree, max_support_size=2)["equilibria"]:
+            full = {**{q: acts[-1] for q, (_, acts) in every.items()}, **flat(eq)}
+            assert is_subgame_perfect(spec, parts, full)
+            assert eq["payoffs"] == pytest.approx(normal)
+
+
+@pytest.mark.parametrize("outside, enters", [(-0.05, False), (-0.06, True)])
+def test_poker_inside_another_game(outside, enters):
+    """A third player and a way out: Ann joins the poker table if -1/18 beats staying home."""
+    def third(x):
+        if "payoffs" in x:
+            return {"payoffs": [*x["payoffs"], 7]}
+        if "chance" in x:
+            return {"chance": {a: {**b, "then": third(b["then"])} for a, b in x["chance"].items()}}
+        return {**x, "actions": {a: third(y) for a, y in x["actions"].items()}}
+    tree = ip.load_tree({"players": ["Ann", "Bob", "House"], "root": {"player": "Ann", "actions": {
+        "home": {"payoffs": [outside, 3, 0]}, "play": third(lib.kuhn_tree().to_spec()["root"])}}})
+    out = ip.subgame_perfect(tree)
+    eq, = out["equilibria"]
+    assert eq["plan"]["Ann"]["start"] == ("play" if enters else "home")
+    assert eq["payoffs"] == pytest.approx({"Ann": -1 / 18, "Bob": 1 / 18, "House": 7} if enters else
+                                          {"Ann": outside, "Bob": 3, "House": 0})
+    assert eq["plan"]["Bob"]["Q after bet"]["call"] == pytest.approx(1 / 3)       # planned either way
+    assert "every equilibrium" in out["notes"][0]
+
+
+def test_large_parts_that_are_not_zero_sum_say_so():
+    spec = lib.kuhn_tree().to_spec()
+    spec["root"]["chance"]["JQ"]["then"]["actions"]["bet"]["actions"]["fold"] = {"payoffs": [1, 1]}
+    out = ip.subgame_perfect(ip.load_tree(spec))
+    assert "may be missing" in out["notes"][0]
 
 
 # ------------------------------------------------ private traits as a tree
@@ -124,7 +167,8 @@ def test_interfaces(capsys):
     assert "add up to the same number" in capsys.readouterr().err
     m = pytest.importorskip("interplay.mcp_server")
     assert m.solve_zero_sum_tree("leduc")["value"]["Ann"] == pytest.approx(-0.0856, abs=1e-4)
-    with pytest.raises(m.ToolError, match="solve_zero_sum"):
-        m.solve_tree("leduc")
+    out = m.solve_tree("leduc")
+    assert out["equilibria"][0]["payoffs"]["Ann"] == pytest.approx(-0.0856, abs=1e-4)
+    assert "outcomes" not in out["equilibria"][0] and out["empty_threats"] is None
     with pytest.raises(m.ToolError, match="add up to the same number"):
         m.solve_zero_sum_tree("ultimatum")

@@ -10,10 +10,13 @@ by switching to their best answers, found by a separate pass through the tree. 0
 """
 from __future__ import annotations
 
+from typing import Mapping
+
 import numpy as np
 from scipy.optimize import linprog
 from scipy.sparse import coo_matrix, csr_matrix, hstack
 
+from .traits import _named
 from .tree import CHANCE, END, GameTree, _describe
 
 
@@ -28,22 +31,48 @@ def solve_zero_sum(tree: GameTree) -> dict:
     promise the best reaction to mistakes, in situations that the plans never lead to."""
     if tree.n != 2:
         raise ValueError(f"solve_zero_sum needs exactly 2 players, got {tree.n}")
-    ends = [k for k, x in enumerate(tree.nodes) if x.player == END]
-    sums = tree.U[ends].sum(axis=1)
-    scale = max(1.0, float(np.abs(tree.U[ends]).max()))
-    if np.ptp(sums) > 1e-9 * scale:
-        raise ValueError("solve_zero_sum needs payoffs that always add up to the same number; "
-                         f"here the sum goes from {sums.min():g} to {sums.max():g}")
-    total = float(sums.mean())
+    try:
+        value, plan, gap = _optimal(tree)
+    except NotZeroSum as e:
+        raise ValueError(f"solve_zero_sum needs {e}") from None
+    out = _describe(tree, plan)
+    del out["outcomes"]
+    return {"value": _named(tree, value), **out, "gap": gap, **({"notes": [tree.note]} if tree.note else {})}
 
-    # a sequence is a player's last move: 0 = none yet, start[q] + a = action a in situation q
-    start, size = {}, [1, 1]
-    for q, info in enumerate(tree.infos):
-        start[q] = size[info.player]
-        size[info.player] += len(info.actions)
-    before = [start[info.before[-1][0]] + info.before[-1][1] if info.before else 0 for info in tree.infos]
-    A = _payoffs(tree, start, size)
-    E, F = (_flow(tree, i, start, before, size[i]) for i in (0, 1))
+
+class NotZeroSum(ValueError):
+    pass
+
+
+def _optimal(tree: GameTree, root: int = 0, values: Mapping[int, np.ndarray] | None = None, pair=(0, 1)):
+    """(expected value for every player, {situation: probabilities}, gap) for the part of the tree
+    from ``root`` down to the nodes in ``values`` or the ends, in which only ``pair`` moves."""
+    # a sequence is a player's last move in this part: 0 = none yet, start[q] + a = action a in situation q
+    values, start, before, size, leaves = values or {}, {}, {}, [1, 1], []
+    stack = [(root, 1.0, (0, 0))]
+    while stack:
+        k, p, own = stack.pop()
+        x = tree.nodes[k]
+        if k in values or x.player == END:
+            leaves.append((*own, p, values.get(k, tree.U[k])))
+        elif x.player == CHANCE:
+            stack += [(c, p * q, own) for c, q in zip(x.children, x.probs)]
+        else:
+            i = pair.index(x.player)
+            if x.info not in start:
+                start[x.info], before[x.info] = size[i], own[i]
+                size[i] += len(x.children)
+            s = start[x.info]
+            stack += [(c, p, (s + a, own[1]) if i == 0 else (own[0], s + a)) for a, c in enumerate(x.children)]
+    rows, cols, luck = (np.array(z) for z in list(zip(*leaves))[:3])
+    V = np.array([v for *_, v in leaves])
+    sums, scale = V[:, list(pair)].sum(axis=1), max(1.0, float(np.abs(V[:, list(pair)]).max()))
+    if np.ptp(sums) > 1e-9 * scale:
+        raise NotZeroSum("payoffs that always add up to the same number; "
+                         f"here the sum goes from {sums.min():g} to {sums.max():g}")
+    A = coo_matrix((luck * V[:, pair[0]], (rows, cols)), shape=size).tocsr()
+    parts = [[(q, start[q], len(tree.infos[q].actions), before[q]) for q in start if tree.infos[q].player == i] for i in pair]
+    E, F = (_flow(part, m) for part, m in zip(parts, size))
 
     # max v[0] so that E x = (1, 0, ...), F' v <= A' x, x >= 0; the multipliers are the other plan
     m, k = size[0], F.shape[0]
@@ -54,74 +83,41 @@ def solve_zero_sum(tree: GameTree) -> dict:
                 bounds=[(0, None)] * m + [(None, None)] * k, method="highs")
     if r.status != 0:
         raise RuntimeError(f"the linear program failed: {r.message}")
-    plan, x = _behaviour(tree, 0, r.x[:m], start, before)
-    other, y = _behaviour(tree, 1, -r.ineqlin.marginals, start, before)
-    plan.update(other)
-    best = _best_answer(tree, 0, A @ y, start, before)            # the most player 0 can get against y
-    worst = -_best_answer(tree, 1, -(A.T @ x), start, before)     # the least x guarantees
-    gap = best - worst
+    plan, x = _behaviour(parts[0], r.x[:m])
+    other, y = _behaviour(parts[1], -r.ineqlin.marginals)
+    # the most the first player can get against y, minus the least x guarantees
+    gap = _best_answer(parts[0], A @ y) + _best_answer(parts[1], -(A.T @ x))
     if gap > 1e-6 * scale:
         raise RuntimeError(f"the solution is not accurate enough: gap {gap:g}")
-    value = float(x @ (A @ y))
-    out = _describe(tree, plan)
-    del out["outcomes"]
-    return {"value": dict(zip(tree.players, (value, total - value))), **out, "gap": float(max(gap, 0.0)),
-            **({"notes": [tree.note]} if tree.note else {})}
+    return (luck * x[rows] * y[cols]) @ V, {**plan, **other}, float(max(gap, 0.0))
 
 
-def _payoffs(tree, start, size):
-    """A[s, t] = the first player's payoff at the ends that moves s and t lead to, times luck."""
-    rows, cols, vals, stack = [], [], [], [(0, 1.0, (0, 0))]
-    while stack:
-        k, p, own = stack.pop()
-        x = tree.nodes[k]
-        if x.player == END:
-            rows.append(own[0])
-            cols.append(own[1])
-            vals.append(p * tree.U[k, 0])
-        elif x.player == CHANCE:
-            stack += [(c, p * q, own) for c, q in zip(x.children, x.probs)]
-        else:
-            s = start[x.info]
-            stack += [(c, p, (s + a, own[1]) if x.player == 0 else (own[0], s + a)) for a, c in enumerate(x.children)]
-    return coo_matrix((vals, (rows, cols)), shape=size).tocsr()
-
-
-def _flow(tree, i, start, before, size):
+def _flow(part, size):
     """Row 0: no move yet has weight 1. Then per situation: its moves share the weight of the last one."""
-    rows, cols, vals, row = [0], [0], [1.0], 0
-    for q, info in enumerate(tree.infos):
-        if info.player == i:
-            row += 1
-            n = len(info.actions)
-            rows += [row] * (n + 1)
-            cols += [*range(start[q], start[q] + n), before[q]]
-            vals += [1.0] * n + [-1.0]
-    return coo_matrix((vals, (rows, cols)), shape=(row + 1, size)).tocsr()
+    rows, cols, vals = [0], [0], [1.0]
+    for row, (_, s, n, last) in enumerate(part, 1):
+        rows += [row] * (n + 1)
+        cols += [*range(s, s + n), last]
+        vals += [1.0] * n + [-1.0]
+    return coo_matrix((vals, (rows, cols)), shape=(len(part) + 1, size)).tocsr()
 
 
-def _mine(tree, i):
-    """A player's situations, earlier ones first."""
-    return sorted((q for q, info in enumerate(tree.infos) if info.player == i), key=lambda q: len(tree.infos[q].before))
-
-
-def _behaviour(tree, i, weights, start, before):
+def _behaviour(part, weights):
     """Probabilities per situation, without solver noise, and the exact weights they imply."""
     plan, clean = {}, np.zeros(len(weights))
     clean[0] = 1.0
-    for q in _mine(tree, i):
-        if clean[before[q]] <= 1e-9:
+    for q, s, n, last in part:                                    # earlier situations come first
+        if clean[last] <= 1e-9:
             continue
-        s = slice(start[q], start[q] + len(tree.infos[q].actions))
-        w = np.maximum(weights[s], 0.0)
+        w = np.maximum(weights[s:s + n], 0.0)
         w = np.where(w > 1e-9 * w.sum(), w, 0.0)
-        plan[q] = w / w.sum() if w.sum() > 0 else np.full(len(w), 1 / len(w))
-        clean[s] = clean[before[q]] * plan[q]
+        plan[q] = w / w.sum() if w.sum() > 0 else np.full(n, 1 / n)
+        clean[s:s + n] = clean[last] * plan[q]
     return plan, clean
 
 
-def _best_answer(tree, i, gains, start, before):
+def _best_answer(part, gains):
     worth = np.array(gains, float)
-    for q in _mine(tree, i)[::-1]:
-        worth[before[q]] += worth[start[q]:start[q] + len(tree.infos[q].actions)].max()
+    for _, s, n, last in part[::-1]:
+        worth[last] += worth[s:s + n].max()
     return float(worth[0])
