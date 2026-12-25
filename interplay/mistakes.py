@@ -5,6 +5,10 @@ careless, or even an empty threat, in situations that nobody is supposed to reac
 action happens with a small probability ``slip``, by mistake. So every situation is reached,
 and everybody has to do well in each of them.
 
+Players expect slips from everybody, including their own later ones (Selten's extensive-form
+perfection). So somebody may avoid a good move for fear of spoiling it later. Quasi-perfect
+equilibrium (van Damme 1984), where players trust their own later play, is not implemented.
+
 The method is the sequence form with a floor under every action (Farina and Gatti 2017):
 a linear program for zero-sum trees, Lemke's algorithm for others. The proof is
 ``worst_regret``: the most that changing one action would bring in any single situation, once
