@@ -195,10 +195,33 @@ def test_poker_when_players_trust_themselves():
     for slip in (0.01, 0.001):
         eq, = ip.trembling_hand(lib.kuhn_tree(), slip, own_slips=False)["equilibria"]
         assert eq["payoffs"]["Ann"] == pytest.approx(-1 / 18, abs=slip / 100) and eq["worst_regret"] < 1e-9
-    eq, = ip.trembling_hand(lib.leduc_tree(), 0.02, own_slips=False)["equilibria"]
-    assert eq["worst_regret"] < 1e-8 and eq["payoffs"]["Ann"] == pytest.approx(-0.0856, abs=1e-3)
+    gaps = []
+    for slip in (0.02, 0.005, 0.002):                             # the last one needs refinement
+        eq, = ip.trembling_hand(lib.leduc_tree(), slip, own_slips=False)["equilibria"]
+        assert eq["worst_regret"] < 1e-8 and eq["payoffs"]["Ann"] == pytest.approx(-0.0856064, abs=1e-3)
+        gaps.append(eq["gap"])
+    assert gaps[0] > 0.05 and gaps[2] < 0.01
     with pytest.raises(ValueError, match="a larger slip may work"):
-        ip.trembling_hand(lib.leduc_tree(), 0.001, own_slips=False)
+        ip.trembling_hand(lib.leduc_tree(), 1e-6, own_slips=False)
+
+
+@pytest.mark.parametrize("own_slips", [True, False])
+def test_warns_if_the_slip_is_too_large(own_slips):
+    def notes(tree, slip):
+        return ip.trembling_hand(tree, slip, own_slips).get("notes", [])
+    assert "slip = 0.02 is large for this tree" in notes(lib.leduc_tree(), 0.02)[0]
+    assert notes(lib.kuhn_tree(), 0.05) and not notes(lib.kuhn_tree(), 0.001)
+    assert not notes(ip.load_tree({"players": ["A", "B"], "root": {"payoffs": [1, 2]}}), 0.1)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_both_linear_programs_agree(seed):
+    from interplay.mistakes import _Trusting
+    from interplay.sequence import _optimal
+    spec, _ = small(1500 + seed, 2, 4, True)
+    spec["root"] = zero_sum(spec["root"], 2.0)
+    part = _Trusting(ip.load_tree(spec), 0.03)
+    assert part.optimal()[0] == pytest.approx(_optimal(part)[0], abs=1e-7)
 
 
 def test_hidden_threat_and_interfaces_without_own_slips(tmp_path, capsys):

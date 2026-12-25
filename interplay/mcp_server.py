@@ -662,7 +662,8 @@ def trembling_hand(tree: TreeArg, slip: Annotated[float, Field(gt=0, lt=0.5)] = 
     with probability `slip`, so plans must make sense in every situation. Use it when moves
     are hidden and solve_tree lists a plan that rests on a doubtful threat: empty threats do
     not survive here. The `plan` says what players mean to do; `worst_regret` near 0 is the
-    proof. If it fails, try a larger slip. With `own_slips` false, players trust their own later
+    proof for this slip; `notes` warn if the slip is too large for the plan to say much about
+    play without mistakes. If it fails, try a larger slip. With `own_slips` false, players trust their own later
     moves and expect slips from the other player only (quasi-perfect equilibrium)."""
     t = _tree(tree)
     try:

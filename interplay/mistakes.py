@@ -19,12 +19,15 @@ the player is there. The usual gap would not do, because it hardly notices rare 
 from __future__ import annotations
 
 import numpy as np
-from scipy.sparse import coo_matrix
+from scipy.optimize import linprog
+from scipy.sparse import coo_matrix, csr_matrix, hstack, identity, vstack
 
 from .counterfactual import _Ends
-from .sequence import MAX_LEMKE, NotSolved, NotZeroSum, _lemke, _optimal, _Part
+from .sequence import MAX_LEMKE, NotSolved, NotZeroSum, _check_zero_sum, _flow, _lemke, _optimal, _Part
 from .traits import _named
 from .tree import GameTree, _said
+
+COARSE = 0.001     # a gap without slips above this share of the payoff range gets a note
 
 
 def trembling_hand(tree: GameTree, slip: float = 0.001, own_slips: bool = True) -> dict:
@@ -40,7 +43,11 @@ def trembling_hand(tree: GameTree, slip: float = 0.001, own_slips: bool = True) 
     ``own_slips=False``: players trust their own later moves, and only expect slips from the
     other player (quasi-perfect equilibrium). Then ``slip`` is how often a move happens by
     mistake where the player came by mistakes only; elsewhere it is less. In deep trees the
-    numbers get hard sooner: Leduc poker works with 0.02, but not with 0.01.
+    numbers get hard sooner: Leduc poker works down to about 0.002.
+
+    ``worst_regret`` near 0 says that the plan is right *for this* ``slip``. Whether it is also
+    close to an equilibrium without mistakes is what ``gap`` says; ``notes`` warn if it is more
+    than 0.1% of the payoff range, because ``slip`` is too large then.
 
     Empty threats don't survive this, even where moves are hidden. The smaller ``slip``, the
     closer to play without mistakes, but the harder the numbers: if they get too hard, this
@@ -58,7 +65,7 @@ def _trembling(tree, slip, max_rows, own_slips=True) -> dict:
         raise ValueError(f"own_slips must be True or False, got {own_slips!r}")
     part = (_Slippery if own_slips else _Trusting)(tree, float(slip))
     try:
-        found = [_optimal(part)]
+        found = [part.optimal()]
     except (NotZeroSum, RuntimeError) as why:
         try:
             if not isinstance(why, NotZeroSum) and not own_slips and part.rows_needed > 200:
@@ -66,9 +73,14 @@ def _trembling(tree, slip, max_rows, own_slips=True) -> dict:
             found = _lemke(part, max_rows=max_rows)
         except NotSolved as e:
             raise ValueError(f"no reliable plan for slip = {slip:g}; a larger slip may work ({e})") from None
-    return {"slip": float(slip), "own_slips": bool(own_slips), "equilibria": [
-        {"plan": _said(tree, plan), **part.without_slips(plan), "worst_regret": worst} for _, plan, worst in found],
-        **({"notes": [tree.note]} if tree.note else {})}
+    equilibria = [{"plan": _said(tree, plan), **part.without_slips(plan), "worst_regret": worst} for _, plan, worst in found]
+    notes = [tree.note] if tree.note else []
+    gap, spread = max(e["gap"] for e in equilibria), float(np.ptp(part.ends.U, axis=0).max())
+    if gap > COARSE * spread:
+        notes.append(f"slip = {slip:g} is large for this tree: if nobody slipped, both together could gain up to {gap:.3g} by "
+                     f"deviating ({gap / spread:.1%} of the payoff range). A smaller slip brings the plan closer to an "
+                     "equilibrium without mistakes")
+    return {"slip": float(slip), "own_slips": bool(own_slips), "equilibria": equilibria, **({"notes": notes} if notes else {})}
 
 
 class _Slippery(_Part):
@@ -78,6 +90,9 @@ class _Slippery(_Part):
         self.tree, self.slip, self.ends = tree, slip, _Ends(tree)
         self.mix = [self._mix(part, m, slip) for part, m in zip(self.parts, self.size)]
         self.flows = [(f @ r).tocsr() for f, r in zip(self.flows, self.mix)]
+
+    def optimal(self):
+        return _optimal(self)
 
     def matrix(self, pay):
         return (self.mix[0].T @ super().matrix(pay) @ self.mix[1]).tocsr()
@@ -143,13 +158,49 @@ class _Slippery(_Part):
 class _Trusting(_Slippery):
     """Without own slips: a sequence of k moves has a weight of at least slip ** k."""
     @staticmethod
-    def _mix(part, size, slip):
+    def _floor(part, size, slip):
         floor = np.ones(size)
         for _, s, n, last in part:
             floor[s:s + n] = slip * floor[last]
+        return floor
+
+    @classmethod
+    def _mix(cls, part, size, slip):
+        floor = cls._floor(part, size, slip)
         # real = meant + floor; "no move yet" always has weight 1, so its column can add the floor
         k = np.arange(size)
         return coo_matrix((np.r_[np.ones(size), floor[1:]], (np.r_[k, k[1:]], np.r_[k, 0 * k[1:]])), shape=(size, size)).tocsr()
+
+    def optimal(self):
+        """The same linear program as ``_optimal``, for tiny floors. They stay out of the matrix, where
+        the solver ignores entries below 1e-9. And what the solver's tolerance leaves over is
+        magnified and solved again (iterative refinement: Gleixner, Steffy and Wolter 2016)."""
+        _check_zero_sum(self)
+        A = _Part.matrix(self, self.pay[:, 0])
+        E, F = (_flow(p, size) for p, size in zip(self.parts, self.size))
+        fx, fy = (np.r_[0.0, self._floor(p, size, self.slip)[1:]] for p, size in zip(self.parts, self.size))
+        (m, n), k = self.size, F.shape[0]
+        # unknown: z = (what x means, v, slack). F' v + slack = A' (x + fx), E (x + fx) = (1, 0, ...)
+        K = vstack([hstack([-A.T, F.T, identity(n)]), hstack([E, csr_matrix((E.shape[0], k + n))])], format="csr")
+        b = np.r_[A.T @ fx, np.eye(E.shape[0])[0] - E @ fx]
+        cost = np.r_[-(A @ fy), F @ fy - np.eye(k)[0], np.zeros(n)]
+        free = np.r_[np.zeros(m, bool), np.ones(k, bool), np.zeros(n, bool)]
+        z, w, zoom, best = np.zeros(m + k + n), np.zeros(K.shape[0]), 1.0, None
+        for _ in range(4):
+            r = linprog(zoom * (cost - K.T @ w), A_eq=K, b_eq=zoom * (b - K @ z), method="highs",
+                        bounds=np.c_[np.where(free, -np.inf, -zoom * z), np.full(len(z), np.inf)],
+                        options={"primal_feasibility_tolerance": 1e-10, "dual_feasibility_tolerance": 1e-10})
+            if r.status != 0:
+                break
+            z, w, zoom = z + r.x / zoom, w + r.eqlin.marginals / zoom, zoom * 1e4
+            out = self.solution(z[:m], -w[:n])
+            if best is None or out[2] < best[2]:
+                best = out
+            if best[2] <= 1e-9 * self.scale:
+                break
+        if best is None or best[2] > 1e-6 * self.scale:
+            raise RuntimeError("the linear program is not accurate enough")
+        return best
 
     def _really(self, plan):
         out = []

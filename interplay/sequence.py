@@ -95,12 +95,16 @@ class _Part:
         return (self.luck * x[self.rows] * y[self.cols]) @ self.V, {**plan, **other}, float(max(gap, 0.0))
 
 
-def _optimal(part: _Part):
-    """Optimal play in a zero-sum part, by linear programming."""
+def _check_zero_sum(part: _Part):
     sums = part.pay.sum(axis=1)
     if np.ptp(sums) > 1e-9 * part.scale:
         raise NotZeroSum("payoffs that always add up to the same number; "
                          f"here the sum goes from {sums.min():g} to {sums.max():g}")
+
+
+def _optimal(part: _Part):
+    """Optimal play in a zero-sum part, by linear programming."""
+    _check_zero_sum(part)
     A, (E, F), size = part.matrix(part.pay[:, 0]), part.flows, part.size
     # max v[0] so that E x = (1, 0, ...), F' v <= A' x, x >= 0; the multipliers are the other plan
     m, k = size[0], F.shape[0]
