@@ -110,7 +110,8 @@ def cfr(tree: GameTree, rounds: int = 2000, tol: float = 1e-4) -> dict:
         two players whose payoffs always add up to the same number;
       * ``joint``: only if ``converges`` is False and ``gap`` stayed above ``tol``. The average of what
         is played *together* when all learn at the same time, with its ``payoffs`` and its ``gap`` to
-        a coarse correlated equilibrium. That gap shrinks towards 0 in every game.
+        a coarse correlated equilibrium. That gap shrinks towards 0 in every game. It is about
+        ignoring the advice from the start; ``learn_mediator`` also covers changing one's mind later.
 
     The whole tree is solved at once, so there is no promise about play after mistakes."""
     if not isinstance(rounds, (int, np.integer)) or isinstance(rounds, bool) or rounds < 1:

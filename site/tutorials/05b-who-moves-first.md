@@ -204,4 +204,34 @@ for rounds in (10, 100, 1000):
 1000 rounds: gap 0.0003
 ```
 
+### A mediator with a secret code
+
+A student knows whether they are good or bad. The professor only sees a signal, X or Y, that anybody can send. Hiring a good student is worth 10 to the professor, a bad one 0, and hiring nobody 6. As the signals mean nothing, nobody gets hired:
+
+```python
+def professor(signal, hired):
+    return {"player": "Professor", "info": "sees " + signal,
+            "actions": {"hire": {"payoffs": hired}, "reject": {"payoffs": [0, 6]}}}
+
+def student(kind, hired):
+    return {"prob": 0.5, "then": {"player": "Student", "info": kind,
+                                  "actions": {s: professor(s, hired) for s in "XY"}}}
+
+hiring = ip.load_tree({"players": ["Student", "Professor"], "root": {"chance": {
+    "good": student("good", [4, 10]), "bad": student("bad", [6, 0])}}})
+
+print("alone:        ", ip.subgame_perfect(hiring)["equilibria"][0]["payoffs"])
+advice = ip.mediator(hiring)
+print("with mediator:", {who: round(x, 2) for who, x in advice["payoffs"].items()})
+```
+
+```output
+alone:         {'Student': 0.0, 'Professor': 6.0}
+with mediator: {'Student': 4.0, 'Professor': 6.0}
+```
+
+The mediator secretly picks a code, X or Y, and tells the professor to hire whoever sends it. Good students are always told the code. Bad ones are told the wrong signal one time in three, and don't know it. So the code means something, and everybody does best by following the advice.
+
+This is called an *extensive-form correlated equilibrium*. For large trees, `ip.learn_mediator` finds approximate advice.
+
 **Try it:** `ip.library.entry_tree()` is a newcomer facing the threat of a price war. Is the threat empty?

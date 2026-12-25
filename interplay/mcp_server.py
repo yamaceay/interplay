@@ -33,6 +33,7 @@ from .analyze import analyze, to_markdown
 from .bargaining import bargaining_solution
 from .bayesian import bayes_nash, belief_sweep, unknown_traits
 from .counterfactual import cfr
+from .mediator import learn_mediator, mediator
 from .mistakes import _trembling
 from .output import tidy
 from .repeated import STRATEGIES, critical_discount, folk_theorem, learn_strategy, patience_sweep, repeated_strategies
@@ -673,6 +674,25 @@ def trembling_hand(tree: TreeArg, slip: Annotated[float, Field(gt=0, lt=0.5)] = 
         return _jsonable(_trembling(t.with_traits(theta, envy, guilt), slip, MAX_TREE_ROWS, own_slips))
     except ValueError as e:
         raise ToolError(str(e)) from None
+
+
+@mcp.tool(annotations=READ_ONLY)
+def mediate_tree(tree: TreeArg, objective: Literal["welfare", "egalitarian"] = "welfare",
+                 rounds: Annotated[int | None, Field(ge=1, le=3000, description="Learn approximate advice instead, for trees "
+                                                     "too large for the exact method; ignores `objective`")] = None,
+                 theta: ThetaArg = 0.0, envy: EnvyArg = 0.0, guilt: GuiltArg = 0.0) -> dict[str, Any]:
+    """What could a trusted mediator achieve in a game tree by giving each player private advice,
+    move by move, that everybody wants to follow (extensive-form correlated equilibrium)? Returns
+    the `advice` to draw from, the `payoffs`, and `gap`, the most anybody could gain by disobeying
+    (0 = exact). Compare with solve_tree to see what a mediator is worth."""
+    t = _tree(tree)
+    try:
+        t = t.with_traits(theta, envy, guilt)
+        if rounds is not None:
+            return _jsonable(learn_mediator(t, rounds))
+        return _jsonable(mediator(t, objective))
+    except (ValueError, RuntimeError) as e:
+        raise ToolError(f"{e}" + ("" if rounds else " (give `rounds` to learn approximate advice)")) from None
 
 
 @mcp.tool(name="tree_sweep", annotations=READ_ONLY)
