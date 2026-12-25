@@ -6,7 +6,7 @@
         interplay beliefs GAME.json --types JSON [--sweep TYPE [--vary 0]]
         interplay repeat GAME.json [--target S1 S2 [--strategies tit_for_tat [--delta 0.9]]]
         interplay reply GAME.json --against 1 --target S1 S2 --delta 0.9 [--history JSON]
-        interplay tree TREE.json|NAME|list [--envy 0.5] [--sweep LOW HIGH --what envy] [--zero-sum | --slip 0.001 [--trust-own-moves] | --learn ROUNDS] [--table]
+        interplay tree TREE.json|NAME|list [--envy 0.5] [--sweep LOW HIGH --what envy] [--zero-sum | --slip 0.001 [--trust-own-moves] | --learn ROUNDS | --mediator [welfare] | --learn-mediator ROUNDS] [--table]
         interplay demo NAME | list
         interplay random 3 3 [--seed 1]
 GAME.json may be a GameSpec, a compact {"payoffs": ...} object, or a bare payoff tensor.
@@ -24,6 +24,7 @@ from .bargaining import RULES, SETS, bargaining_solution
 from .bayesian import bayes_nash, belief_sweep, unknown_traits
 from .dominance import elimination_graph, iterated_elimination
 from .game import Game
+from .mediator import learn_mediator, mediator
 from .mistakes import trembling_hand
 from .output import plain
 from .repeated import STRATEGIES, critical_discount, patience_sweep, repeated_strategies
@@ -132,6 +133,8 @@ def main(argv=None):
                    "handles much bigger trees, e.g. leduc")
     x.add_argument("--slip", type=float, metavar="PROB", help="good play after mistakes: every action also happens by accident, with this probability")
     x.add_argument("--trust-own-moves", action="store_true", help="with --slip: players expect slips from the other player only")
+    x.add_argument("--mediator", nargs="?", const="welfare", choices=["welfare", "egalitarian"], help="the best a mediator can do with advice that everybody wants to follow (small trees)")
+    x.add_argument("--learn-mediator", type=int, metavar="ROUNDS", help="approximate advice for large trees")
     x.add_argument("--learn", type=int, metavar="ROUNDS", help="approximate plans for big trees, by playing this many rounds against itself")
     x.add_argument("--table", action="store_true", help="print the payoff table instead, as a file for the other commands")
     d = sub.add_parser("demo", help="analyze a library game ('list' to list them)")
@@ -159,6 +162,8 @@ def main(argv=None):
             out = (tree_sweep(tree, args.what, *args.sweep, **traits, vary=args.vary) if args.sweep
                    else solve_zero_sum(tree.with_traits(**traits)) if args.zero_sum
                    else trembling_hand(tree.with_traits(**traits), args.slip, own_slips=not args.trust_own_moves) if args.slip is not None
+                   else mediator(tree.with_traits(**traits), args.mediator) if args.mediator is not None
+                   else learn_mediator(tree.with_traits(**traits), args.learn_mediator) if args.learn_mediator is not None
                    else cfr(tree.with_traits(**traits), args.learn) if args.learn is not None
                    else game_to_spec(tree.with_traits(**traits).to_game()) if args.table
                    else _report(tree.with_traits(**traits)))

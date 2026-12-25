@@ -20,7 +20,7 @@ margin, the belief that makes a strategy a best response, the equilibrium gap.
 | **Traits** | cooperative, selfish or spiteful players: each values own payoff + θ × others' payoffs, with θ per pair and per situation, minus envy and guilt over unequal outcomes; `trait_sweep` finds the exact point where behaviour changes |
 | **Unknown traits** | players know their own trait but only the odds of the others': Bayes–Nash equilibria by type, and `belief_sweep` for the exact probability at which behaviour changes; correlated types supported |
 | **Repeated games** | how patient players must be to sustain a profile (`critical_discount`), whether tit-for-tat, grim trigger etc. are equilibria with credible threats, folk-theorem checks, `learn_strategy`: which strategy is the other player using?, and `best_reply`: what to do about it, and whether testing them is worth it |
-| **Game trees** | who moves when, with luck and hidden information: subgame-perfect equilibria, which threats are empty and why (`empty_threats`), and the exact trait level at which a threat becomes real (`tree_sweep`); `solve_zero_sum` for bigger two-player games such as small poker, with a proof of optimality; `trembling_hand` for good play after mistakes; `cfr` for big trees and three or more players; `possible_play` when payoffs are only known as ranges |
+| **Game trees** | who moves when, with luck and hidden information: subgame-perfect equilibria, which threats are empty and why (`empty_threats`), and the exact trait level at which a threat becomes real (`tree_sweep`); `solve_zero_sum` for bigger two-player games such as small poker, with a proof of optimality; `trembling_hand` for good play after mistakes; `cfr` for big trees and three or more players; `possible_play` when payoffs are only known as ranges; `mediator` for the best that private advice can achieve |
 | **Payoff uncertainty** | payoffs as `[low, high]` intervals: which conclusions are robust, and the few payoffs worth pinning down to settle the rest |
 | **Learning dynamics** | regret matching (→ CCE), swap regret (→ CE), fictitious play, replicator, logit QRE |
 | **MCP server** | all of the above as read-only tools for any MCP client |
@@ -184,6 +184,13 @@ market = ip.load_tree({"players": ["New", "Old"], "root": {"player": "New", "act
 ip.possible_play(market)["questions"]                        # "How good is 'share' for Old (after enter)? ..."
 ```
 
+A mediator who gives everybody private advice, move by move, can sometimes do better than any Nash equilibrium:
+
+```python
+ip.mediator(market)["payoffs"]                               # the best advice that everybody wants to follow
+ip.learn_mediator(ip.library.leduc_tree(house=0.05), rounds=200)["gap"]   # approximate advice for large trees
+```
+
 Which one to use: `subgame_perfect` first; `solve_zero_sum` for big two-player trees where one wins what the other
 loses; `trembling_hand` when play after mistakes matters; `cfr` for what is left, with an approximate answer.
 
@@ -213,9 +220,9 @@ Tools: `analyze_game`, `check_strategy`, `eliminate_dominated`, `elimination_ord
 `find_equilibria`, `correlated_equilibrium`, `pareto_tradeoff`, `pareto_frontier`,
 `bargaining_solution`, `apply_traits`, `trait_sweep`, `unknown_traits`,
 `belief_sweep`, `repeated_game`, `repeated_strategies`, `learn_strategy`, `best_reply`,
-`solve_tree`, `solve_zero_sum_tree`, `trembling_hand`, `learn_tree`, `tree_sweep`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
+`solve_tree`, `solve_zero_sum_tree`, `trembling_hand`, `learn_tree`, `mediate_tree`, `tree_sweep`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
 Resources: `interplay://schema/game-spec`, `interplay://library/{name}`.
-Every tool takes `game` as a GameSpec, a compact tensor, or a library game name; the five tree tools take a `tree`.
+Every tool takes `game` as a GameSpec, a compact tensor, or a library game name; the six tree tools take a `tree`.
 
 ## The organising idea
 

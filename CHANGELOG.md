@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0 (2026-12-25)
+
+- **Mediators in trees:** `mediator` finds the best a trusted mediator can do by giving players private advice, move by move, that everybody wants to follow (extensive-form correlated equilibrium). Exact, with luck, hidden moves and any number of players, for small trees.
+- `learn_mediator` learns approximate advice for large trees. `gap`, the most anybody could gain by disobeying from some point on, is the proof and shrinks towards 0 in every game.
+- `interplay tree --mediator` and `--learn-mediator` on the command line, `mediate_tree` in the MCP server.
+
 ## 0.10.0 (2026-12-25)
 
 - **Uncertain payoffs in trees:** a payoff can be a range, `[low, high]`, as in tables. `subgame_perfect` then says for each equilibrium whether it is `robust`, that is, holds for every payoff in the ranges, and otherwise where it breaks first (`weak_point`). Works with hidden moves too.
