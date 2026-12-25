@@ -194,14 +194,14 @@ With 3 to 6, sharing is always better than fighting, so the exact number doesn't
 
 ```python
 big = ip.library.leduc_tree(house=0.05)
-for rounds in (10, 100, 1000):
-    print(f"{rounds} rounds: at most {ip.cfr(big, rounds)['proof']['most']:.4f} to gain")
+for rounds in (10, 30, 100):
+    print(f"{rounds} rounds: at most {ip.cfr(big, rounds)['proof']['most']:.3f} to gain")
 ```
 
 ```output
-10 rounds: at most 0.5655 to gain
-100 rounds: at most 0.0151 to gain
-1000 rounds: at most 0.0001 to gain
+10 rounds: at most 0.566 to gain
+30 rounds: at most 0.093 to gain
+100 rounds: at most 0.015 to gain
 ```
 
 ### A mediator with a secret code
