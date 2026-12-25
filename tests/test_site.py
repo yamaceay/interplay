@@ -8,7 +8,7 @@ from html.parser import HTMLParser
 
 import pytest
 
-pytest.importorskip("markdown", reason="the website is built with the dev extra")
+pytest.importorskip("markdown", reason="the website is built with the dev dependencies")
 
 import interplay as ip  # noqa: E402
 

@@ -12,13 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - run: pip install -e . markdown playwright
-      - run: playwright install --with-deps chromium
-      - run: python site/build.py
-      - run: python site/check.py
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked --group site
+      - run: uv run --no-sync playwright install --with-deps chromium
+      - run: uv run --no-sync python site/build.py
+      - run: uv run --no-sync python site/check.py
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
         with:
