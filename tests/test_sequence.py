@@ -123,6 +123,42 @@ def test_poker_inside_another_game(outside, enters):
     assert "every equilibrium" in out["notes"][0]
 
 
+def bank_and_two_guessers(bank, guess=0):
+    """The Bank may host two players who choose at the same time; ``bank(match, u)`` is what it gets."""
+    def end(match):
+        u = guess if match else -guess
+        return {"payoffs": [u, -u, bank(match, u)]}
+    room = {"player": "Ann", "actions": {a: {"player": "Bob", "info": "Bob", "actions": {b: end(a == b) for b in "xy"}} for a in "xy"}}
+    return {"players": ["Ann", "Bob", "Bank"], "root": {"player": "Bank", "actions": {"host": room, "close": {"payoffs": [0, 0, 0.5]}}}}
+
+
+def test_third_player_who_cares_which_solution_is_played(monkeypatch):
+    # Ann and Bob don't care at all, so everything they do is optimal; the Bank wants them to match
+    tree = ip.load_tree(bank_and_two_guessers(lambda match, u: int(match)))
+
+    def choices(out):
+        return {e["plan"]["Bank"]["start"] for e in out["equilibria"]}
+    assert choices(ip.subgame_perfect(tree)) == {"host", "close"}
+    monkeypatch.setattr("interplay.tree.MAX_PLANS", 1)
+    out = ip.subgame_perfect(tree)
+    assert len(choices(out)) == 1                                    # one is missing, and the notes say so
+    assert any("Bank moves before it, so equilibria may be missing" in x for x in out["notes"])
+
+
+@pytest.mark.parametrize("bank", [lambda match, u: 3 * u + 7, lambda match, u: 7])
+def test_third_player_tied_to_a_mover(bank, monkeypatch):
+    monkeypatch.setattr("interplay.tree.MAX_PLANS", 1)
+    out = ip.subgame_perfect(ip.load_tree(bank_and_two_guessers(bank, guess=1)))
+    assert out["equilibria"] and not any("Bank" in x for x in out["notes"])
+
+
+def test_third_player_who_never_moves(monkeypatch):
+    monkeypatch.setattr("interplay.tree.MAX_PLANS", 1)
+    spec = bank_and_two_guessers(lambda match, u: int(match))
+    out = ip.subgame_perfect(ip.load_tree({**spec, "root": spec["root"]["actions"]["host"]}))
+    assert any(x.endswith("may give Bank a different payoff") for x in out["notes"])
+
+
 def test_large_parts_that_are_not_zero_sum_say_so():
     spec = lib.kuhn_tree().to_spec()
     spec["root"]["chance"]["JQ"]["then"]["actions"]["bet"]["actions"]["fold"] = {"payoffs": [1, 1]}

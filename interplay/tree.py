@@ -353,11 +353,15 @@ class _Solver:
     def _zero_sum(self, root, values):
         """One optimal solution of a part in which one player wins what the other loses, or None."""
         from .sequence import NotZeroSum, _optimal
-        movers, stack = set(), [root]
+        movers, stack, ends = set(), [root], []
         while stack:
-            x = self.tree.nodes[stack.pop()]
-            movers |= {x.player} - {CHANCE, END}
-            stack += [c for c in x.children if c not in values]
+            k = stack.pop()
+            x = self.tree.nodes[k]
+            if k in values or x.player == END:
+                ends.append(values.get(k, self.tree.U[k]))
+                continue
+            movers |= {x.player} - {CHANCE}
+            stack += x.children
         if len(movers) != 2:
             return None
         try:
@@ -366,7 +370,23 @@ class _Solver:
             return None
         self._note("a zero-sum part of the tree is too large to list every equilibrium; "
                    "all of them are worth the same to the two players in it")
+        self._bystanders(root, min(movers), movers, np.array(ends))
         return value, plan
+
+    def _bystanders(self, root, i, movers, V):
+        """Say so if somebody outside a zero-sum part may care which of its solutions is played.
+        They don't if their payoffs there are a constant plus a multiple of a mover's."""
+        line = np.c_[V[:, i], np.ones(len(V))]
+        off = np.abs(V - line @ np.linalg.lstsq(line, V, rcond=None)[0]).max(axis=0)
+        care = [p for p in range(self.tree.n) if p not in movers and off[p] > 1e-9 * max(1.0, float(np.abs(V[:, p]).max()))]
+        above, k = set(), self.tree.nodes[root].parent
+        while k >= 0:
+            above.add(self.tree.nodes[k].player)
+            k = self.tree.nodes[k].parent
+        for p in care:
+            who = self.tree.players[p]
+            self._note(f"other solutions of that part may give {who} a different payoff"
+                       + (f", and {who} moves before it, so equilibria may be missing" if p in above else ""))
 
     def _note(self, text):
         if text not in self.notes:
@@ -422,7 +442,7 @@ def subgame_perfect(tree: GameTree, max_support_size: int = 14) -> dict:
     All pure equilibria are found and, where at most two players choose without seeing
     each other's moves, mixed ones too. If such a part is too large for that but zero-sum (what
     one wins, the other loses), one optimal solution is found with ``solve_zero_sum``'s method;
-    all others are worth the same to these two. ``notes`` says if something was not searched, and
+    all others are worth the same to these two, but perhaps not to a third player. ``notes`` says if something was not searched, and
     ``truncated`` is True if ties produce more than 200 solutions.
 
     Limit: inside a part held together by hidden moves, only Nash equilibrium is required, so a
