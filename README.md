@@ -20,7 +20,7 @@ margin, the belief that makes a strategy a best response, the equilibrium gap.
 | **Traits** | cooperative, selfish or spiteful players: each values own payoff + θ × others' payoffs, with θ per pair and per situation, minus envy and guilt over unequal outcomes; `trait_sweep` finds the exact point where behaviour changes |
 | **Unknown traits** | players know their own trait but only the odds of the others': Bayes–Nash equilibria by type, and `belief_sweep` for the exact probability at which behaviour changes; correlated types supported |
 | **Repeated games** | how patient players must be to sustain a profile (`critical_discount`), whether tit-for-tat, grim trigger etc. are equilibria with credible threats, folk-theorem checks, `learn_strategy`: which strategy is the other player using?, and `best_reply`: what to do about it, and whether testing them is worth it |
-| **Game trees** | who moves when, with luck and hidden information: subgame-perfect equilibria, which threats are empty and why (`empty_threats`), and the exact trait level at which a threat becomes real (`tree_sweep`); `solve_zero_sum` for bigger two-player games such as small poker, with a proof of optimality |
+| **Game trees** | who moves when, with luck and hidden information: subgame-perfect equilibria, which threats are empty and why (`empty_threats`), and the exact trait level at which a threat becomes real (`tree_sweep`); `solve_zero_sum` for bigger two-player games such as small poker, with a proof of optimality; `trembling_hand` for good play after mistakes; `cfr` for big trees and three or more players |
 | **Payoff uncertainty** | payoffs as `[low, high]` intervals: which conclusions are robust, and the few payoffs worth pinning down to settle the rest |
 | **Learning dynamics** | regret matching (→ CCE), swap regret (→ CE), fictitious play, replicator, logit QRE |
 | **MCP server** | all of the above as read-only tools for any MCP client |
@@ -56,6 +56,7 @@ interplay reply examples/price_war_spec.json --target Premium Premium --delta 0.
   --history '[["Discount", "Premium"], ["Premium", "Discount"]]'
 interplay tree ultimatum --sweep 0 1 --what envy             # when does the threat to refuse become real?
 interplay tree leduc --zero-sum                              # optimal play in a small poker game
+interplay tree kuhn --slip 0.001                             # ... that also makes sense after mistakes
 ```
 
 ## Python
@@ -157,13 +158,22 @@ ip.solve_zero_sum(ip.library.kuhn_tree())["value"]        # {'Ann': -0.056, 'Bob
 Trees can have chance moves, and decisions a player can't tell apart share an `info` name; see
 `ip.library.poker_tree()`. All mixed equilibria are searched where at most two players
 choose without seeing each other's moves and the part is small; in larger ones, at least one is found. Players must have perfect recall. Subgame perfection says
-nothing about threats inside a part that hidden moves hold together (no sequential equilibrium yet).
+nothing about threats inside a part that hidden moves hold together; `trembling_hand` rules those out for two players.
 
 If the two payoffs always add up to the same number, `solve_zero_sum` uses the sequence form, which grows with the
 tree and not with the number of plans. It returns one optimal plan, not all of them.
 `subgame_perfect` uses the same method for zero-sum parts that are too large to list completely, also inside other games.
 If such a part is not zero-sum, Lemke's algorithm finds at least one equilibrium, e.g. in `ip.library.kuhn_tree(house=0.05)`,
 where the house keeps 5% of every pot.
+
+```python
+ip.trembling_hand(ip.library.kuhn_tree())                    # good play even after mistakes, in every situation
+big = ip.library.leduc_tree(house=0.05, ranks=6)             # too big for exact methods, and not zero-sum
+ip.cfr(big, rounds=500)["gap"]                               # what both together could still gain
+```
+
+Which one to use: `subgame_perfect` first; `solve_zero_sum` for big two-player trees where one wins what the other
+loses; `trembling_hand` when play after mistakes matters; `cfr` for what is left, with an approximate answer.
 
 ## Game formats
 
@@ -191,9 +201,9 @@ Tools: `analyze_game`, `check_strategy`, `eliminate_dominated`, `elimination_ord
 `find_equilibria`, `correlated_equilibrium`, `pareto_tradeoff`, `pareto_frontier`,
 `bargaining_solution`, `apply_traits`, `trait_sweep`, `unknown_traits`,
 `belief_sweep`, `repeated_game`, `repeated_strategies`, `learn_strategy`, `best_reply`,
-`solve_tree`, `solve_zero_sum_tree`, `tree_sweep`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
+`solve_tree`, `solve_zero_sum_tree`, `trembling_hand`, `learn_tree`, `tree_sweep`, `payoff_sensitivity`, `simulate_dynamics`, `list_library_games`, `get_game_spec`.
 Resources: `interplay://schema/game-spec`, `interplay://library/{name}`.
-Every tool takes `game` as a GameSpec, a compact tensor, or a library game name; the three tree tools take a `tree`.
+Every tool takes `game` as a GameSpec, a compact tensor, or a library game name; the five tree tools take a `tree`.
 
 ## The organising idea
 
@@ -207,7 +217,8 @@ of the same conditions. The rest of the package changes the payoffs, not the ide
 - **Private types** average the gains over beliefs, which is linear in a probability (`belief_sweep`).
 - **Repeated games** add what happens next: `(1−δ)·D` plus δ × the change in continuation value.
   That is a polynomial condition in δ (`patience_sweep`).
-- **Game trees** ask for the conditions again in every part that is a game of its own (`subgame_perfect`).
+- **Game trees** ask for the conditions again in every part that is a game of its own (`subgame_perfect`),
+  or in every single situation (`trembling_hand`, and as regrets in `cfr`).
 - **Interval payoffs** ask for the same conditions at the worst case of every gain.
 
 See `interplay/deviation.py`.

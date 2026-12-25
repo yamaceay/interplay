@@ -116,4 +116,47 @@ Bob bluffs with a jack: 0.36
 
 Now even Bob loses a little: only the house wins. And he bluffs *more*, because the cut makes it less attractive to call him.
 
+### Threats behind hidden moves
+
+Bob sees that Ann came in, but not whether she came in loudly or quietly. He threatens to fight. Fighting is worse for him in *both* cases, so it's a bluff. But he can't tell where he is, so this is not a game of its own, and `subgame_perfect` misses it:
+
+```python
+def bob(share, fight):
+    return {"player": "Bob", "info": "Ann came in",
+            "actions": {"share": {"payoffs": share}, "fight": {"payoffs": fight}}}
+
+market = ip.load_tree({"players": ["Ann", "Bob"], "root": {"player": "Ann", "actions": {
+    "stay out": {"payoffs": [2, 5]}, "loud": bob([3, 2], [0, 1]), "quiet": bob([4, 1], [0, 0])}}})
+
+for e in ip.subgame_perfect(market)["equilibria"]:
+    print("possible:  ", e["plan"])
+for e in ip.trembling_hand(market)["equilibria"]:
+    print("believable:", e["plan"])
+```
+
+```output
+possible:   {'Ann': {'start': 'stay out'}, 'Bob': {'Ann came in': 'fight'}}
+possible:   {'Ann': {'start': 'quiet'}, 'Bob': {'Ann came in': 'share'}}
+possible:   {'Ann': {'start': 'stay out'}, 'Bob': {'Ann came in': {'share': 0.5, 'fight': 0.5}}}
+believable: {'Ann': {'start': 'quiet'}, 'Bob': {'Ann came in': 'share'}}
+```
+
+`trembling_hand` lets everybody slip once in a while. Then Bob really does get to that point sometimes, and has to do what's best for him there.
+
+### Too big to solve exactly
+
+`cfr` learns by playing a game against itself, thousands of times. It's an approximation, so look at the `gap`: what both players together could still gain by playing better.
+
+```python
+big = ip.library.leduc_tree(house=0.05)
+for rounds in (10, 100, 1000):
+    print(f"{rounds} rounds: gap {ip.cfr(big, rounds)['gap']:.4f}")
+```
+
+```output
+10 rounds: gap 0.9523
+100 rounds: gap 0.0197
+1000 rounds: gap 0.0003
+```
+
 **Try it:** `ip.library.entry_tree()` is a newcomer facing the threat of a price war. Is the threat empty?

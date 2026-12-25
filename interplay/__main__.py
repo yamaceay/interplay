@@ -6,7 +6,7 @@
         interplay beliefs GAME.json --types JSON [--sweep TYPE [--vary 0]]
         interplay repeat GAME.json [--target S1 S2 [--strategies tit_for_tat [--delta 0.9]]]
         interplay reply GAME.json --against 1 --target S1 S2 --delta 0.9 [--history JSON]
-        interplay tree TREE.json|NAME|list [--envy 0.5] [--sweep LOW HIGH --what envy] [--zero-sum] [--table]
+        interplay tree TREE.json|NAME|list [--envy 0.5] [--sweep LOW HIGH --what envy] [--zero-sum | --slip 0.001 | --learn ROUNDS] [--table]
         interplay demo NAME | list
         interplay random 3 3 [--seed 1]
 GAME.json may be a GameSpec, a compact {"payoffs": ...} object, or a bare payoff tensor.
@@ -24,9 +24,11 @@ from .bargaining import RULES, SETS, bargaining_solution
 from .bayesian import bayes_nash, belief_sweep, unknown_traits
 from .dominance import elimination_graph, iterated_elimination
 from .game import Game
+from .mistakes import trembling_hand
 from .output import plain
 from .repeated import STRATEGIES, critical_discount, patience_sweep, repeated_strategies
 from .reply import best_reply
+from .counterfactual import cfr
 from .sequence import solve_zero_sum
 from .spec import SpecError, game_to_spec, load_game
 from .tradeoff import pareto_frontier, pareto_tradeoff
@@ -128,6 +130,8 @@ def main(argv=None):
     x.add_argument("--vary", type=int, nargs="+", metavar="PLAYER", help="with --sweep: only these players' trait")
     x.add_argument("--zero-sum", action="store_true", help="optimal play when one player wins what the other loses; "
                    "handles much bigger trees, e.g. leduc")
+    x.add_argument("--slip", type=float, metavar="PROB", help="good play after mistakes: every action also happens by accident, with this probability")
+    x.add_argument("--learn", type=int, metavar="ROUNDS", help="approximate plans for big trees, by playing this many rounds against itself")
     x.add_argument("--table", action="store_true", help="print the payoff table instead, as a file for the other commands")
     d = sub.add_parser("demo", help="analyze a library game ('list' to list them)")
     d.add_argument("name"); d.add_argument("--json", action="store_true")
@@ -151,6 +155,8 @@ def main(argv=None):
             traits = {k: v[0] if len(v) == 1 else v for k, v in (("theta", args.theta), ("envy", args.envy), ("guilt", args.guilt))}
             out = (tree_sweep(tree, args.what, *args.sweep, **traits, vary=args.vary) if args.sweep
                    else solve_zero_sum(tree.with_traits(**traits)) if args.zero_sum
+                   else trembling_hand(tree.with_traits(**traits), args.slip) if args.slip is not None
+                   else cfr(tree.with_traits(**traits), args.learn) if args.learn is not None
                    else game_to_spec(tree.with_traits(**traits).to_game()) if args.table
                    else _report(tree.with_traits(**traits)))
         except (OSError, ValueError) as exc:

@@ -182,9 +182,13 @@ def kuhn_tree(house: float = 0.0) -> GameTree:
                                              for a in range(3) for b in range(3) if a != b}})
 
 
-def leduc_tree(house: float = 0.0) -> GameTree:
-    """Leduc poker: six cards, two rounds of betting and a shared card. ``house`` works as in ``kuhn_tree``."""
-    cards = "JQK"
+def leduc_tree(house: float = 0.0, ranks: int = 3) -> GameTree:
+    """Leduc poker: six cards, two rounds of betting and a shared card.
+
+    ``house`` works as in ``kuhn_tree``. ``ranks`` (2 to 13) makes the deck bigger: two cards of each."""
+    if ranks not in range(2, 14):
+        raise ValueError(f"ranks must be 2 to 13, got {ranks!r}")
+    cards = "A23456789TJQK"[-ranks:]
 
     def play(a, b, board, paid, past, bets, story):
         """``past``: moves this round. ``bets``: bets and raises this round, at most two."""
@@ -207,15 +211,15 @@ def leduc_tree(house: float = 0.0) -> GameTree:
         return {"player": "Ann" if ann else "Bob", "info": f"{cards[a if ann else b]}:{story or ' to start'}", "actions": moves}
 
     def deal(a, b, paid, story):
-        left = [2 - (a == c) - (b == c) for c in range(3)]
-        return {"chance": {cards[c]: {"prob": n / 4, "then": play(a, b, c, paid, (), 0, f"{story}, {cards[c]} shown,")}
+        left = [2 - (a == c) - (b == c) for c in range(ranks)]
+        return {"chance": {cards[c]: {"prob": n / (2 * ranks - 2), "then": play(a, b, c, paid, (), 0, f"{story}, {cards[c]} shown,")}
                            for c, n in enumerate(left) if n}}
 
     def show(a, b, board, stake):
         won = 0 if a == b else 1 if a == board or (b != board and a > b) else -1
         return _hand(won * stake, house)
-    return _tree(["Ann", "Bob"], {"chance": {f"{cards[a]}{cards[b]}": {"prob": (1 if a == b else 2) / 15, "then": play(a, b, None, [1, 1], (), 0, "")}
-                                             for a in range(3) for b in range(3)}})
+    return _tree(["Ann", "Bob"], {"chance": {f"{cards[a]}{cards[b]}": {"prob": (1 if a == b else 2) / (ranks * (2 * ranks - 1)), "then": play(a, b, None, [1, 1], (), 0, "")}
+                                             for a in range(ranks) for b in range(ranks)}})
 
 
 TREES = {f.__name__.removesuffix("_tree"): f

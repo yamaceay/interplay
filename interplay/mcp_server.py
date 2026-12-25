@@ -32,6 +32,8 @@ from . import library
 from .analyze import analyze, to_markdown
 from .bargaining import bargaining_solution
 from .bayesian import bayes_nash, belief_sweep, unknown_traits
+from .counterfactual import cfr
+from .mistakes import _trembling
 from .output import tidy
 from .repeated import STRATEGIES, critical_discount, folk_theorem, learn_strategy, patience_sweep, repeated_strategies
 from .reply import best_reply
@@ -635,6 +637,36 @@ def solve_zero_sum_tree(tree: TreeArg, theta: ThetaArg = 0.0, envy: EnvyArg = 0.
     try:
         return _jsonable(solve_zero_sum(t.with_traits(theta, envy, guilt)))
     except (ValueError, RuntimeError) as e:
+        raise ToolError(str(e)) from None
+
+
+@mcp.tool(annotations=READ_ONLY)
+def learn_tree(tree: TreeArg, rounds: Annotated[int, Field(ge=1, le=5000)] = 2000,
+               theta: ThetaArg = 0.0, envy: EnvyArg = 0.0, guilt: GuiltArg = 0.0) -> dict[str, Any]:
+    """Approximate plans for trees that solve_tree refuses or leaves without an answer: big ones
+    that are not zero-sum, or with three or more players and hidden moves. Learns by playing
+    against itself (CFR). Always report `gap`, what all players together could still gain by
+    deviating: near 0 means close to a Nash equilibrium. If it stays large, `joint` describes
+    the play as a coarse correlated equilibrium instead."""
+    t = _tree(tree)
+    try:
+        return _jsonable(cfr(t.with_traits(theta, envy, guilt), rounds))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+
+
+@mcp.tool(annotations=READ_ONLY)
+def trembling_hand(tree: TreeArg, slip: Annotated[float, Field(gt=0, lt=0.5)] = 0.001,
+                   theta: ThetaArg = 0.0, envy: EnvyArg = 0.0, guilt: GuiltArg = 0.0) -> dict[str, Any]:
+    """Good play even after mistakes, for 2 players: every action also happens by accident
+    with probability `slip`, so plans must make sense in every situation. Use it when moves
+    are hidden and solve_tree lists a plan that rests on a doubtful threat: empty threats do
+    not survive here. The `plan` says what players mean to do; `worst_regret` near 0 is the
+    proof. If it fails, try a larger slip."""
+    t = _tree(tree)
+    try:
+        return _jsonable(_trembling(t.with_traits(theta, envy, guilt), slip, MAX_TREE_ROWS))
+    except ValueError as e:
         raise ToolError(str(e)) from None
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 (2026-12-25)
+
+- **Big trees:** `cfr` learns approximate plans by playing a tree against itself (counterfactual regret minimisation), for any number of players. It is for trees that `subgame_perfect` can't solve: large ones that are not zero-sum, or with three or more players and hidden moves. `gap` says how good the plans are, and where they don't settle, `joint` describes the play as a coarse correlated equilibrium.
+- **Play after mistakes:** `trembling_hand` finds plans for two players that make sense in every situation, also in those nobody should reach. Empty threats don't survive it, even behind hidden moves. `worst_regret` is the proof.
+- `library.leduc_tree(ranks=...)` makes the deck bigger. Trees may have up to 200,000 nodes (before: 20,000).
+- `interplay tree --learn` and `--slip` on the command line, `learn_tree` and `trembling_hand` in the MCP server.
+
 ## 0.7.0 (2026-12-25)
 
 - **Large hidden parts that are not zero-sum:** where two players move in a part that is too large for its table, `subgame_perfect` now finds equilibria with Lemke's algorithm on the sequence form, instead of returning none: several in small parts, one in large ones. A separate best-answer pass checks it.

@@ -32,7 +32,8 @@ def solve_zero_sum(tree: GameTree) -> dict:
     A situation that a player's own plan rules out is missing from it.
 
     Optimal means nobody can gain against this plan. Unlike ``subgame_perfect``, it doesn't
-    promise the best reaction to mistakes, in situations that the plans never lead to."""
+    promise the best reaction to mistakes, in situations that the plans never lead to:
+    ``trembling_hand`` does."""
     if tree.n != 2:
         raise ValueError(f"solve_zero_sum needs exactly 2 players, got {tree.n}")
     try:
@@ -127,7 +128,7 @@ def _lemke(part: _Part, starts: int | None = None, max_rows: int = MAX_LEMKE) ->
     e, f = E.shape[0], F.shape[0]
     N = part.rows_needed
     if N > max_rows:
-        raise NotSolved(f"a part of the tree needs {N} rows in Lemke's algorithm; the limit is {max_rows}")
+        raise NotSolved(f"a part of the tree needs {N} rows in Lemke's algorithm; the limit is {max_rows}. cfr finds approximate plans for such trees")
     several = N <= 200 if starts is None else starts > 1
     starts = starts or (16 if several else 4)
     spread = max(float(np.ptp(part.pay, axis=0).max()), 1e-12)
