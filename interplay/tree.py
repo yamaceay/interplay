@@ -285,8 +285,10 @@ def _plans(tree: GameTree, inside: Mapping[int, tuple], who: str) -> list[dict[i
 
 # ---------------------------------------------------------------- equilibria
 class _Solver:
-    def __init__(self, tree: GameTree, max_support_size: int):
-        self.tree, self.support = tree, max_support_size
+    def __init__(self, tree: GameTree, max_support_size: int, max_rows: int | None = None):
+        from .sequence import MAX_LEMKE
+        self.tree, self.support, self.max_rows = tree, max_support_size, max_rows or MAX_LEMKE
+        self.work = 0                                             # in Lemke's algorithm: about rows ** 3 per run
         self.tol = 1e-9 * max(1.0, float(np.abs(tree.U).max()))
         self.truncated, self.notes = False, []
         starts, found = _own_games(tree), {}
@@ -305,6 +307,9 @@ class _Solver:
                 stack += tree.nodes[k].children
         out = []
         for combo in itertools.product(*[found[k] for k in below]):
+            if out and self.work > 2 * self.max_rows ** 3:
+                self._note("the search for more equilibria was stopped because it takes too long, so some may be missing")
+                return out
             values = {k: v for k, (v, _) in zip(below, combo)}
             rest = {q: x for _, plan in combo for q, x in plan.items()}
             for value, plan in self._equilibria(root, values):
@@ -325,10 +330,12 @@ class _Solver:
         try:
             game, plans = _table(tree, root, values)
         except ValueError:
-            one = self._zero_sum(root, values)
-            if one is None:
-                raise
-            return [one]
+            some, why = self._sequence_form(root, values)
+            if some:
+                return some
+            if why:
+                raise ValueError(why) from None
+            raise
         active = [i for i in range(tree.n) if game.shape[i] > 1]
         found = [[np.eye(m)[a] for m, a in zip(game.shape, p)] for p in pure_nash(game)]
         if len(active) == 2:
@@ -336,11 +343,11 @@ class _Solver:
             small = Game(game.U[tuple(slice(None) if p in active else 0 for p in range(tree.n))][..., [i, j]])
             mixed = nash_2p(small, self.support)
             if mixed is None:
-                one = self._zero_sum(root, values)
-                if one is None:
-                    self._note("a part of the tree is too large to look for mixed equilibria, so some may be missing")
-                elif not found:
-                    return [one]
+                some, why = self._sequence_form(root, values) if not found else ([], None)
+                if some:
+                    return some
+                self._note("a part of the tree is too large to look for mixed equilibria, so some may be missing"
+                           + (f" ({why})" if why else ""))
             for x_, y_ in mixed or ():
                 if max((x_ > 1e-9).sum(), (y_ > 1e-9).sum()) > 1:
                     sigma = [np.ones(1)] * tree.n
@@ -350,9 +357,10 @@ class _Solver:
             self._note("with more than 2 players choosing at once, only pure equilibria are searched, so some may be missing")
         return [(game.expected_payoffs(s), self._behaviour(plans, s)) for s in found]
 
-    def _zero_sum(self, root, values):
-        """One optimal solution of a part in which one player wins what the other loses, or None."""
-        from .sequence import NotZeroSum, _optimal
+    def _sequence_form(self, root, values):
+        """(solutions, why there are none) for a part that is too large for a table but has only two
+        players in it."""
+        from .sequence import NotSolved, NotZeroSum, _lemke, _optimal, _Part
         movers, stack, ends = set(), [root], []
         while stack:
             k = stack.pop()
@@ -362,16 +370,26 @@ class _Solver:
                 continue
             movers |= {x.player} - {CHANCE}
             stack += x.children
+        if len(movers) == 1 and self.tree.n > 1:                  # somebody who only watches completes the pair
+            movers.add(min(set(range(self.tree.n)) - movers))
         if len(movers) != 2:
-            return None
+            return [], None
+        part = _Part(self.tree, root, values, sorted(movers))
         try:
-            value, plan, _ = _optimal(self.tree, root, values, sorted(movers))
-        except NotZeroSum:
-            return None
+            value, plan, _ = _optimal(part)
+        except (NotZeroSum, RuntimeError):
+            try:
+                some = _lemke(part, max_rows=self.max_rows)
+            except NotSolved as e:
+                return [], str(e)
+            self.work += part.rows_needed ** 3 * (16 if part.rows_needed <= 200 else 1)
+            self._note(f"a part of the tree is too large to list every equilibrium; {len(some)} "
+                       f"{'was' if len(some) == 1 else 'were'} found (counting those that play out the same way as one), others may be missing")
+            return [one[:2] for one in some], None
         self._note("a zero-sum part of the tree is too large to list every equilibrium; "
                    "all of them are worth the same to the two players in it")
         self._bystanders(root, min(movers), movers, np.array(ends))
-        return value, plan
+        return [(value, plan)], None
 
     def _bystanders(self, root, i, movers, V):
         """Say so if somebody outside a zero-sum part may care which of its solutions is played.
@@ -440,14 +458,17 @@ def subgame_perfect(tree: GameTree, max_support_size: int = 14) -> dict:
     player's own earlier choice rules out may be missing from the plan: any action does there.
 
     All pure equilibria are found and, where at most two players choose without seeing
-    each other's moves, mixed ones too. If such a part is too large for that but zero-sum (what
-    one wins, the other loses), one optimal solution is found with ``solve_zero_sum``'s method;
-    all others are worth the same to these two, but perhaps not to a third player. ``notes`` says if something was not searched, and
+    each other's moves, mixed ones too. If such a part is too large for that, at least one is
+    found through the sequence form (see sequence.py). If it is zero-sum, all others are worth
+    the same to these two, but perhaps not to a third player. ``notes`` says if something was not searched, and
     ``truncated`` is True if ties produce more than 200 solutions.
 
     Limit: inside a part held together by hidden moves, only Nash equilibrium is required, so a
     threat there can still be empty (sequential equilibrium is not implemented)."""
-    s = _Solver(tree, max_support_size)
+    return _perfect(tree, _Solver(tree, max_support_size))
+
+
+def _perfect(tree, s: _Solver) -> dict:
     notes = s.notes + ([tree.note] if tree.note else [])
     return {"equilibria": [_describe(tree, plan) for _, plan in s.solutions],
             "perfect_information": tree.perfect_information, "truncated": s.truncated,
@@ -457,8 +478,13 @@ def subgame_perfect(tree: GameTree, max_support_size: int = 14) -> dict:
 def empty_threats(tree: GameTree, max_support_size: int = 14) -> list[dict]:
     """Pure Nash equilibria of the payoff table that ``subgame_perfect`` rejects: they need
     somebody to act against their own interest in a situation the plan avoids. If nothing is hidden, ``weak_point`` says
-    who would break their word, where, and what they gain."""
-    s = _Solver(tree, max_support_size)
+    who would break their word, where, and what they gain. If ``subgame_perfect`` notes that
+    equilibria may be missing, an entry here can be a false alarm."""
+    _table(tree, 0, {})                                           # complain about the size before the hard work
+    return _empty(tree, _Solver(tree, max_support_size))
+
+
+def _empty(tree, s: _Solver) -> list[dict]:
     if s.truncated:
         raise ValueError(f"too many ties: more than {MAX_SOLUTIONS} subgame-perfect equilibria")
     game, plans = _table(tree, 0, {})
@@ -505,11 +531,12 @@ def _weak_point(tree, plan, tol) -> dict:
     raise RuntimeError("no weak point found")                     # cannot happen: it would be subgame perfect
 
 
-def _report(tree: GameTree, max_support_size: int = 14) -> dict:
+def _report(tree: GameTree, max_support_size: int = 14, max_rows: int | None = None) -> dict:
     """Everything about one tree, for the command line, the MCP server and the website."""
-    out = subgame_perfect(tree, max_support_size)
+    s = _Solver(tree, max_support_size, max_rows)
+    out = _perfect(tree, s)
     try:
-        out["empty_threats"] = empty_threats(tree, max_support_size)
+        out["empty_threats"] = _empty(tree, s)
     except ValueError as e:
         out["empty_threats"] = None
         out["notes"] = [*out.get("notes", []), f"empty threats were not searched: {e}"]

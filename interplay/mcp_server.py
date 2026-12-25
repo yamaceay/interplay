@@ -51,6 +51,7 @@ MAX_GRAPH_STATES = 20000
 MAX_ITERS = 50000
 MAX_TYPES = 6              # per player
 MAX_TREE_NODES = 3000
+MAX_TREE_ROWS = 600        # Lemke tableau: well under a second a run
 
 GameArg = Annotated[
     dict[str, Any] | list[Any] | str,
@@ -612,7 +613,7 @@ def solve_tree(tree: TreeArg, theta: ThetaArg = 0.0, envy: EnvyArg = 0.0, guilt:
     t = _tree(tree)
     try:
         t = t.with_traits(theta, envy, guilt)
-        out = _report(t)
+        out = _report(t, max_rows=MAX_TREE_ROWS)
         if as_game:
             table = t.to_game()
             if table.U[..., 0].size > MAX_CELLS:

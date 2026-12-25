@@ -25,6 +25,6 @@ from .sequence import solve_zero_sum
 from .analyze import analyze, to_markdown
 from . import library
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 __all__ = [n for n in dir() if not n.startswith("_")]

@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-25)
+
+- **Large hidden parts that are not zero-sum:** where two players move in a part that is too large for its table, `subgame_perfect` now finds equilibria with Lemke's algorithm on the sequence form, instead of returning none: several in small parts, one in large ones. A separate best-answer pass checks it.
+- `library.kuhn_tree(house=0.05)` and `leduc_tree(house=0.05)`: poker in which the house keeps a share of every pot.
+- `solve_tree` and `interplay tree` solve each tree once instead of twice, and stop looking for more equilibria when it takes too long.
 
 - `subgame_perfect` solves zero-sum parts of a tree that are too large for its table with the method of `solve_zero_sum`, also inside a game that is not zero-sum. Before, Kuhn poker gave an empty list and Leduc poker an error.
 - Notes say more clearly when equilibria may be missing, for example because a third player may care which solution of such a part is played.

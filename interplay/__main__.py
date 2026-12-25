@@ -140,7 +140,7 @@ def main(argv=None):
         return
     if args.cmd == "tree":
         if args.path == "list":
-            print("\n".join(f"{k}: {(v.__doc__ or '').strip()}" for k, v in library.TREES.items()))
+            print("\n".join(f"{k}: {(v.__doc__ or '').strip().splitlines()[0]}" for k, v in library.TREES.items()))
             return
         try:
             if args.path in library.TREES:

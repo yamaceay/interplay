@@ -101,4 +101,19 @@ Bob calls with a queen: 0.33
 
 Bob moves second, so he learns something from Ann's move before he has to act. Even against perfect play, that is worth 1/18 per hand. `ip.library.leduc_tree()` is a bigger version with two rounds of betting.
 
+What if the house keeps 5% of every pot? Then the players no longer win exactly what the other loses, and `subgame_perfect` switches to another method by itself:
+
+```python
+e = ip.subgame_perfect(ip.library.kuhn_tree(house=0.05))["equilibria"][0]
+print({who: round(x, 3) for who, x in e["payoffs"].items()})
+print("Bob bluffs with a jack:", round(e["plan"]["Bob"]["J after check"]["bet"], 2))
+```
+
+```output
+{'Ann': -0.11, 'Bob': -0.003}
+Bob bluffs with a jack: 0.36
+```
+
+Now even Bob loses a little: only the house wins. And he bluffs *more*, because the cut makes it less attractive to call him.
+
 **Try it:** `ip.library.entry_tree()` is a newcomer facing the threat of a price war. Is the threat empty?
