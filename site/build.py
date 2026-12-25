@@ -106,7 +106,7 @@ def reference():
                 doc = ""
             body.append(f'<h3 id="{n}"><code>{n}</code></h3><pre>{html.escape(n + sig)}</pre>{doc_html(doc)}')
     toc.append('<a href="#library">Built-in games</a>')
-    rows = "".join(f"<tr><td><code>{n}</code></td><td>{html.escape((f.__doc__ or '').strip())}</td></tr>"
+    rows = "".join(f"<tr><td><code>{n}</code></td><td>{html.escape(inspect.cleandoc(f.__doc__ or '').splitlines()[0])}</td></tr>"
                    for n, f in [*ip.library.ALL.items(), *((f.__name__, f) for f in ip.library.TREES.values())])
     body.append(f'<h2 id="library">Built-in games</h2><p>In <code>interplay.library</code>.</p><table><tr><th>Name</th><th>What it shows</th></tr>{rows}</table>')
 

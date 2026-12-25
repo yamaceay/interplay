@@ -4,7 +4,7 @@ As a payoff table, a tree needs one row per complete plan, and the number of pla
 exponentially. The sequence form (von Stengel 1996; Koller, Megiddo and von Stengel 1996)
 needs one row per *move in a situation*, so it is no bigger than the tree. If what one
 player wins the other loses, optimal play is then a single linear program. Otherwise
-Lemke's algorithm finds one equilibrium. ``subgame_perfect`` uses both by itself.
+Lemke's algorithm finds at least one equilibrium. ``subgame_perfect`` uses both by itself.
 
 The result comes with its own proof: ``gap`` is what both players together could still gain
 by switching to their best answers, found by a separate pass through the tree. 0 is exact.
@@ -48,6 +48,10 @@ class NotZeroSum(ValueError):
     pass
 
 
+class NotSolved(ValueError):
+    pass
+
+
 class _Part:
     """The sequence form of the part of a tree from ``root`` down to the nodes in ``values`` or the
     ends, in which only ``pair`` moves."""
@@ -76,6 +80,7 @@ class _Part:
         self.scale = max(1.0, float(np.abs(self.pay).max()))
         self.parts = [[(q, start[q], len(tree.infos[q].actions), before[q]) for q in start if tree.infos[q].player == i] for i in pair]
         self.flows = [_flow(part, m) for part, m in zip(self.parts, size)]
+        self.rows_needed = sum(size) + 2 * sum(f.shape[0] for f in self.flows)
 
     def matrix(self, pay):
         """[s, t] = sum of ``pay`` times luck over the ends that moves s and t lead to."""
@@ -111,15 +116,19 @@ def _optimal(part: _Part):
     return out
 
 
-def _lemke(part: _Part, tries: int = 4):
-    """One Nash equilibrium of a part that need not be zero-sum, or None if it is too large or
-    rounding errors win. Koller, Megiddo and von Stengel (1996): best answers and probabilities
-    form a linear complementarity problem that Lemke's algorithm always solves."""
+def _lemke(part: _Part, starts: int | None = None, max_rows: int = MAX_LEMKE) -> list:
+    """Nash equilibria of a part that need not be zero-sum: at least one, or ``NotSolved``.
+    Koller, Megiddo and von Stengel (1996): best answers and probabilities form a linear
+    complementarity problem that Lemke's algorithm always solves (in exact arithmetic) from any
+    positive starting direction. Different directions often lead to different equilibria, so
+    small parts get ``starts`` = 16 of them; large ones stop at the first success."""
     (E, F), (m, n) = part.flows, part.size
     e, f = E.shape[0], F.shape[0]
-    N = m + n + 2 * (e + f)
-    if N > MAX_LEMKE:
-        return None
+    N = part.rows_needed
+    if N > max_rows:
+        raise NotSolved(f"a part of the tree needs {N} rows in Lemke's algorithm; the limit is {max_rows}")
+    several = N <= 200 if starts is None else starts > 1
+    starts = starts or (16 if several else 4)
     spread = max(float(np.ptp(part.pay, axis=0).max()), 1e-12)
     # the method needs negative payoffs; shifting and scaling them changes nothing for the players
     A, B = (part.matrix((part.pay[:, i] - part.pay[:, i].max()) / spread - 1).toarray() for i in (0, 1))
@@ -132,14 +141,18 @@ def _lemke(part: _Part, tries: int = 4):
     M[X, P1], M[X, P2], M[P1, X], M[P2, X] = E.T, -E.T, -E, E
     M[Y, Q1], M[Y, Q2], M[Q1, Y], M[Q2, Y] = F.T, -F.T, -F, F
     b[P1.start], b[P2.start], b[Q1.start], b[Q2.start] = 1, -1, 1, -1
-    rng = np.random.default_rng(0)
-    for k in range(tries):                                       # any positive direction works in exact arithmetic
-        z = _pivot(M, b, np.ones(N) if k == 0 else rng.uniform(0.5, 1.5, N))
+    rng, found = np.random.default_rng(0), {}
+    for k in range(starts):
+        z = _pivot(M, b, np.ones(N) if k == 0 else rng.exponential(size=N) + 1e-3)
         if z is not None:
             out = part.solution(z[X], z[Y])
             if out[2] <= 1e-6 * part.scale:
-                return out
-    return None
+                found.setdefault(tuple((q, *np.round(p, 6) + 0.0) for q, p in sorted(out[1].items())), out)
+                if not several:
+                    break
+    if not found:
+        raise NotSolved(f"rounding errors were too large in Lemke's algorithm, from {starts} different starts")
+    return list(found.values())
 
 
 def _pivot(M, b, d, tol=1e-10):

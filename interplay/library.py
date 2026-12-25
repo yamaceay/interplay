@@ -162,7 +162,10 @@ def _hand(won: float, house: float) -> dict:
 
 
 def kuhn_tree(house: float = 0.0) -> GameTree:
-    """Kuhn poker: three cards, one bet, and the second player has the edge (1/18 per hand)."""
+    """Kuhn poker: three cards, one bet, and the second player has the edge (1/18 per hand).
+
+    ``house`` is the share of every pot the house keeps, 0.05 = 5%. It also applies when a hand ends
+    with a fold, although many card rooms take nothing from hands that end early."""
     cards = "JQK"
 
     def play(a, b, past=""):
@@ -180,7 +183,7 @@ def kuhn_tree(house: float = 0.0) -> GameTree:
 
 
 def leduc_tree(house: float = 0.0) -> GameTree:
-    """Leduc poker: six cards, two rounds of betting and a shared card."""
+    """Leduc poker: six cards, two rounds of betting and a shared card. ``house`` works as in ``kuhn_tree``."""
     cards = "JQK"
 
     def play(a, b, board, paid, past, bets, story):
