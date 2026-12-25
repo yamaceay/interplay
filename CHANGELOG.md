@@ -3,7 +3,7 @@
 ## Unreleased
 
 - `subgame_perfect` solves zero-sum parts of a tree that are too large for its table with the method of `solve_zero_sum`, also inside a game that is not zero-sum. Before, Kuhn poker gave an empty list and Leduc poker an error.
-- Notes say more clearly when equilibria may be missing.
+- Notes say more clearly when equilibria may be missing, for example because a third player may care which solution of such a part is played.
 
 ## 0.6.0 (2026-12-24)
 
