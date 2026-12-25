@@ -101,9 +101,11 @@ def cfr(tree: GameTree, rounds: int = 2000, tol: float = 1e-4) -> dict:
     """Play the tree against itself for ``rounds`` rounds, or until all players together could gain
     less than ``tol`` by switching to their best answers (checked about 40 times on the way).
 
-      * ``plan``, ``payoffs``: the average play, later rounds counting more;
+      * ``plan``, ``payoffs``: the average play so far, later rounds counting more, at the check
+        where ``gap`` was smallest. That is not always the last one;
       * ``could_gain``: how much each player could still gain against it, and ``gap``, the sum.
         This is the proof: 0 would be an exact Nash equilibrium;
+      * ``rounds``: how many were played in all;
       * ``converges``: True if the gap is sure to shrink towards 0 with more rounds, that is for
         two players whose payoffs always add up to the same number;
       * ``joint``: only if ``converges`` is False and ``gap`` stayed above ``tol``. The average of what
@@ -136,7 +138,8 @@ def cfr(tree: GameTree, rounds: int = 2000, tol: float = 1e-4) -> dict:
 
 
 def _learn(game: _Ends, rounds: int, tol: float, in_turn: bool = True) -> dict:
-    """CFR+ (Tammelin 2014): regrets never go below 0, round t counts t * t. Updating players in
+    """Regrets never go below 0, as in CFR+ (Tammelin 2014), and round t counts t * t in the
+    average, as in Discounted CFR (Brown and Sandholm 2019). Updating players in
     turn gets there much faster, but theory backs it only for two-player zero-sum games; the
     promise about joint play needs everybody to update at the same time."""
     P = game.players
