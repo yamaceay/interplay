@@ -161,6 +161,7 @@ nothing about threats inside a part that hidden moves hold together (no sequenti
 
 If the two payoffs always add up to the same number, `solve_zero_sum` uses the sequence form, which grows with the
 tree and not with the number of plans. It returns one optimal plan, not all of them.
+`subgame_perfect` uses the same method for zero-sum parts that are too large to list completely, also inside other games.
 
 ## Game formats
 

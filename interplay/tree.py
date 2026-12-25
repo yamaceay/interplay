@@ -276,7 +276,7 @@ def _plans(tree: GameTree, inside: Mapping[int, tuple], who: str) -> list[dict[i
     def _limit(plans):
         if len(plans) > MAX_PLANS:
             raise ValueError(f"{who} has more than {MAX_PLANS} plans in one part of the tree; "
-                             "it is too big to solve as a table (solve_zero_sum may help)")
+                             "it is too big to solve as a table")
     for q in sorted(inside, key=lambda q: -len(inside[q])):       # latest decisions first
         done[q] = [{q: a, **s} for a in range(len(tree.infos[q].actions)) for s in combine((q, a))]
         _limit(done[q])
@@ -322,7 +322,13 @@ class _Solver:
                 return [(np.array(x.probs) @ V, {})]
             best = np.flatnonzero(V[:, x.player] >= V[:, x.player].max() - self.tol)
             return [(V[a], {x.info: np.eye(len(V))[a]}) for a in best]
-        game, plans = _table(tree, root, values)
+        try:
+            game, plans = _table(tree, root, values)
+        except ValueError:
+            one = self._zero_sum(root, values)
+            if one is None:
+                raise
+            return [one]
         active = [i for i in range(tree.n) if game.shape[i] > 1]
         found = [[np.eye(m)[a] for m, a in zip(game.shape, p)] for p in pure_nash(game)]
         if len(active) == 2:
@@ -330,16 +336,37 @@ class _Solver:
             small = Game(game.U[tuple(slice(None) if p in active else 0 for p in range(tree.n))][..., [i, j]])
             mixed = nash_2p(small, self.support)
             if mixed is None:
-                self._note("a part of the tree is too large to look for mixed equilibria; "
-                           "if the payoffs always add up to the same number, use solve_zero_sum")
+                one = self._zero_sum(root, values)
+                if one is None:
+                    self._note("a part of the tree is too large to look for mixed equilibria, so some may be missing")
+                elif not found:
+                    return [one]
             for x_, y_ in mixed or ():
                 if max((x_ > 1e-9).sum(), (y_ > 1e-9).sum()) > 1:
                     sigma = [np.ones(1)] * tree.n
                     sigma[i], sigma[j] = x_, y_
                     found.append(sigma)
         elif len(active) > 2:
-            self._note("with more than 2 players choosing at once, only pure equilibria are searched")
+            self._note("with more than 2 players choosing at once, only pure equilibria are searched, so some may be missing")
         return [(game.expected_payoffs(s), self._behaviour(plans, s)) for s in found]
+
+    def _zero_sum(self, root, values):
+        """One optimal solution of a part in which one player wins what the other loses, or None."""
+        from .sequence import NotZeroSum, _optimal
+        movers, stack = set(), [root]
+        while stack:
+            x = self.tree.nodes[stack.pop()]
+            movers |= {x.player} - {CHANCE, END}
+            stack += [c for c in x.children if c not in values]
+        if len(movers) != 2:
+            return None
+        try:
+            value, plan, _ = _optimal(self.tree, root, values, sorted(movers))
+        except NotZeroSum:
+            return None
+        self._note("a zero-sum part of the tree is too large to list every equilibrium; "
+                   "all of them are worth the same to the two players in it")
+        return value, plan
 
     def _note(self, text):
         if text not in self.notes:
@@ -393,7 +420,9 @@ def subgame_perfect(tree: GameTree, max_support_size: int = 14) -> dict:
     player's own earlier choice rules out may be missing from the plan: any action does there.
 
     All pure equilibria are found and, where at most two players choose without seeing
-    each other's moves, mixed ones too. ``notes`` says if something was not searched, and
+    each other's moves, mixed ones too. If such a part is too large for that but zero-sum (what
+    one wins, the other loses), one optimal solution is found with ``solve_zero_sum``'s method;
+    all others are worth the same to these two. ``notes`` says if something was not searched, and
     ``truncated`` is True if ties produce more than 200 solutions.
 
     Limit: inside a part held together by hidden moves, only Nash equilibrium is required, so a
@@ -464,6 +493,10 @@ def _report(tree: GameTree, max_support_size: int = 14) -> dict:
     except ValueError as e:
         out["empty_threats"] = None
         out["notes"] = [*out.get("notes", []), f"empty threats were not searched: {e}"]
+    if any(len(e["outcomes"]) > 100 for e in out["equilibria"]):
+        for e in out["equilibria"]:
+            del e["outcomes"]
+        out["notes"] = [*out.get("notes", []), "outcomes are left out because there are more than 100"]
     return out
 
 

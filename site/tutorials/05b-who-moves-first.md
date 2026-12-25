@@ -83,7 +83,7 @@ Ann bluffs with a third of her low cards. Never bluffing would tell Bob to fold 
 
 ### Bigger games
 
-In poker, one player wins what the other loses. Then `solve_zero_sum` finds optimal play even in trees that are far too big for `subgame_perfect`. Here is Kuhn poker, with three cards (jack, queen, king) and one bet:
+In poker, one player wins what the other loses. Then `solve_zero_sum` finds optimal play even in trees with far too many plans for a payoff table. Here is Kuhn poker, with three cards (jack, queen, king) and one bet:
 
 ```python
 kuhn = ip.solve_zero_sum(ip.library.kuhn_tree())

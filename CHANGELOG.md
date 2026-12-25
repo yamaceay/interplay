@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `subgame_perfect` solves zero-sum parts of a tree that are too large for its table with the method of `solve_zero_sum`, also inside a game that is not zero-sum. Before, Kuhn poker gave an empty list and Leduc poker an error.
+- Notes say more clearly when equilibria may be missing.
+
 ## 0.6.0 (2026-12-24)
 
 - **Bigger zero-sum trees:** `solve_zero_sum` finds optimal play in two-player trees where one player wins what the other loses, using the sequence form. The size grows with the tree, not with the number of plans. `gap` proves how close to optimal the result is.
