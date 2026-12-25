@@ -27,7 +27,9 @@ from .sequence import MAX_LEMKE, NotSolved, NotZeroSum, _check_zero_sum, _flow, 
 from .traits import _named
 from .tree import GameTree, _said
 
-COARSE = 0.001     # a gap without slips above this share of the payoff range gets a note
+# a gap without slips above this share of the players' typical swing gets a note. The payoff range would
+# miss games such as poker, where most pots are small; it steps in if the plan leaves nothing to chance
+COARSE, COARSE_SHARE = 0.003, 0.001
 
 
 def trembling_hand(tree: GameTree, slip: float = 0.001, own_slips: bool = True) -> dict:
@@ -46,8 +48,10 @@ def trembling_hand(tree: GameTree, slip: float = 0.001, own_slips: bool = True) 
     numbers get hard sooner: Leduc poker works down to about 0.002.
 
     ``worst_regret`` near 0 says that the plan is right *for this* ``slip``. Whether it is also
-    close to an equilibrium without mistakes is what ``gap`` says; ``notes`` warn if it is more
-    than 0.1% of the payoff range, because ``slip`` is too large then.
+    close to an equilibrium without mistakes is what ``gap`` says, and ``gap_share``, the same as a
+    share of the payoff range. ``notes`` warn if ``slip`` is too large for that: if ``gap`` is more
+    than 0.3% of the typical swing (standard deviation) of what players get under the plan, or,
+    if that always leads to the same payoffs, more than 0.1% of the payoff range.
 
     Empty threats don't survive this, even where moves are hidden. The smaller ``slip``, the
     closer to play without mistakes, but the harder the numbers: if they get too hard, this
@@ -75,11 +79,14 @@ def _trembling(tree, slip, max_rows, own_slips=True) -> dict:
             raise ValueError(f"no reliable plan for slip = {slip:g}; a larger slip may work ({e})") from None
     equilibria = [{"plan": _said(tree, plan), **part.without_slips(plan), "worst_regret": worst} for _, plan, worst in found]
     notes = [tree.note] if tree.note else []
-    gap, spread = max(e["gap"] for e in equilibria), float(np.ptp(part.ends.U, axis=0).max())
-    if gap > COARSE * spread:
+    coarse = [(e["gap"], e["gap_share"], swing) for e, (_, plan, _) in zip(equilibria, found)
+              if e["gap"] > (COARSE * swing if (swing := part.swing(plan)) else COARSE_SHARE * part.spread)]
+    if coarse:
+        gap, share, swing = max(coarse)
         notes.append(f"slip = {slip:g} is large for this tree: if nobody slipped, both together could gain up to {gap:.3g} by "
-                     f"deviating ({gap / spread:.1%} of the payoff range). A smaller slip brings the plan closer to an "
-                     "equilibrium without mistakes")
+                     f"deviating. That is {share:.2%} of the payoff range"
+                     + (f" and {gap / swing:.1%} of the typical swing (standard deviation) of what players get" if swing else "")
+                     + ". A smaller slip brings the plan closer to an equilibrium without mistakes")
     return {"slip": float(slip), "own_slips": bool(own_slips), "equilibria": equilibria, **({"notes": notes} if notes else {})}
 
 
@@ -139,7 +146,19 @@ class _Slippery(_Part):
         out = {"payoffs": _named(tree, ends.payoffs(x, tree.material[ends.ends]))}
         if not np.array_equal(tree.U, tree.material):
             out["adjusted_payoffs"] = _named(tree, ends.payoffs(x, ends.U))
-        return {**out, "gap": float(ends.could_gain(x).sum())}
+        gap = float(ends.could_gain(x).sum())
+        return {**out, "gap": gap, "gap_share": gap / self.spread if self.spread else 0.0}
+
+    @property
+    def spread(self):
+        return float(np.ptp(self.ends.U, axis=0).max())
+
+    def swing(self, plan):
+        """Standard deviation of what a player gets if nobody slips; the larger one of the two."""
+        ends = self.ends
+        x = [p.weights(s) for p, s in zip(ends.players, self._sigma(plan, 0.0))]
+        out = float(np.sqrt(max(ends.payoffs(x, (ends.U[:, i] - ends.payoffs(x, ends.U[:, i])) ** 2) for i in (0, 1))))
+        return out if out > 1e-9 * self.spread else 0.0
 
     @staticmethod
     def _mix(part, size, slip):

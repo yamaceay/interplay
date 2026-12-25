@@ -210,8 +210,24 @@ def test_warns_if_the_slip_is_too_large(own_slips):
     def notes(tree, slip):
         return ip.trembling_hand(tree, slip, own_slips).get("notes", [])
     assert "slip = 0.02 is large for this tree" in notes(lib.leduc_tree(), 0.02)[0]
+    if not own_slips:                                             # small against the range, not against the usual pots
+        assert "0.07% of the payoff range and 0.5% of the typical swing" in notes(lib.leduc_tree(), 0.005)[0]
+        assert not notes(lib.leduc_tree(), 0.002)
     assert notes(lib.kuhn_tree(), 0.05) and not notes(lib.kuhn_tree(), 0.001)
     assert not notes(ip.load_tree({"players": ["A", "B"], "root": {"payoffs": [1, 2]}}), 0.1)
+
+
+def test_scales_of_the_warning():
+    from interplay.mistakes import _Slippery
+    tree = safe_or_risky(1.005)
+    out = ip.trembling_hand(tree, 0.01)                           # always 1, so the range is the only scale
+    assert out["equilibria"][0]["gap_share"] == pytest.approx(0.005 / 1.005)
+    assert "0.50% of the payoff range. A smaller" in out["notes"][0]
+    coin = ip.load_tree({"players": ["A", "B"], "root": {"chance": {
+        "x": {"prob": 0.25, "then": {"payoffs": [4, 0]}}, "y": {"prob": 0.75, "then": {"payoffs": [0, 1]}}}}})
+    assert _Slippery(coin, 0.01).swing({}) == pytest.approx(4 * (0.25 * 0.75) ** 0.5)
+    same = ip.trembling_hand(ip.load_tree({"players": ["A", "B"], "root": {"payoffs": [1, 2]}}))
+    assert same["equilibria"][0]["gap_share"] == 0 and "notes" not in same
 
 
 @pytest.mark.parametrize("seed", range(10))

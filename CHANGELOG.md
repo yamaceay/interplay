@@ -3,7 +3,7 @@
 ## 0.9.0 (2026-12-25)
 
 - **Trusting yourself:** `trembling_hand(tree, own_slips=False)` finds quasi-perfect equilibria: players expect mistakes from the other player, but not from themselves later on. By default they also fear their own, and may avoid a good move for that reason. `interplay tree --slip 0.001 --trust-own-moves` on the command line, `own_slips` in the MCP server. The result of `trembling_hand` now says which one it is.
-- `trembling_hand` adds a note if `slip` is so large that the plan is not close to an equilibrium without mistakes.
+- `trembling_hand` adds a note if `slip` is so large that the plan is not close to an equilibrium without mistakes. `gap_share` always shows the gap as a share of the payoff range.
 
 ## 0.8.0 (2026-12-25)
 
