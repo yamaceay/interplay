@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0 (2026-12-25)
+
+- **Uncertain payoffs in trees:** a payoff can be a range, `[low, high]`, as in tables. `subgame_perfect` then says for each equilibrium whether it is `robust`, that is, holds for every payoff in the ranges, and otherwise where it breaks first (`weak_point`). Works with hidden moves too.
+- `possible_play` lists the moves that can be best for some payoffs in the ranges, those that are best for all of them, the outcomes that can happen, and which payoffs are worth finding out about (`questions`). For trees in which nothing is hidden; exact unless traits or a lot of luck are involved, and it says so.
+- `interplay tree` and the MCP tool `solve_tree` show both. Other tree solvers use the midpoints and add a note.
+
 ## 0.9.0 (2026-12-25)
 
 - **Trusting yourself:** `trembling_hand(tree, own_slips=False)` finds quasi-perfect equilibria: players expect mistakes from the other player, but not from themselves later on. By default they also fear their own, and may avoid a good move for that reason. `interplay tree --slip 0.001 --trust-own-moves` on the command line, `own_slips` in the MCP server. The result of `trembling_hand` now says which one it is.

@@ -163,6 +163,31 @@ trusts own moves:   risky
 
 Both are reasonable. The first is called *extensive-form perfect*, the second *quasi-perfect*.
 
+### When you don't know the payoffs exactly
+
+Often you can only guess what an outcome is worth to somebody. Then write a range. Here the old firm gets something between 1 and 6 if it shares the market:
+
+```python
+def market(share):
+    return ip.load_tree({"players": ["New", "Old"], "root": {"player": "New", "actions": {
+        "stay out": {"payoffs": [0, 10]},
+        "enter": {"player": "Old", "actions": {
+            "share": {"payoffs": [4, share]}, "fight": {"payoffs": [-3, 2]}}}}}})
+
+for share in ([3, 6], [1, 6]):
+    play = ip.possible_play(market(share))
+    print(share, "settled" if play["settled"] else "open", play["moves"]["New"]["start"]["possible"])
+print(play["questions"][-1])
+```
+
+```output
+[3, 6] settled ['enter']
+[1, 6] open ['stay out', 'enter']
+How good is 'share' for Old (after enter)? Somewhere from 1 to 6. From 2 on it is certainly the best move. Below 2 it certainly isn't.
+```
+
+With 3 to 6, sharing is always better than fighting, so the exact number doesn't matter. With 1 to 6 it does, and `questions` tells you what to find out.
+
 ### Too big to solve exactly
 
 `cfr` learns by playing a game against itself, thousands of times. It's an approximation, so look at the `gap`: what both players together could still gain by playing better.

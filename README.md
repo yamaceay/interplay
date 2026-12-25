@@ -20,7 +20,7 @@ margin, the belief that makes a strategy a best response, the equilibrium gap.
 | **Traits** | cooperative, selfish or spiteful players: each values own payoff + θ × others' payoffs, with θ per pair and per situation, minus envy and guilt over unequal outcomes; `trait_sweep` finds the exact point where behaviour changes |
 | **Unknown traits** | players know their own trait but only the odds of the others': Bayes–Nash equilibria by type, and `belief_sweep` for the exact probability at which behaviour changes; correlated types supported |
 | **Repeated games** | how patient players must be to sustain a profile (`critical_discount`), whether tit-for-tat, grim trigger etc. are equilibria with credible threats, folk-theorem checks, `learn_strategy`: which strategy is the other player using?, and `best_reply`: what to do about it, and whether testing them is worth it |
-| **Game trees** | who moves when, with luck and hidden information: subgame-perfect equilibria, which threats are empty and why (`empty_threats`), and the exact trait level at which a threat becomes real (`tree_sweep`); `solve_zero_sum` for bigger two-player games such as small poker, with a proof of optimality; `trembling_hand` for good play after mistakes; `cfr` for big trees and three or more players |
+| **Game trees** | who moves when, with luck and hidden information: subgame-perfect equilibria, which threats are empty and why (`empty_threats`), and the exact trait level at which a threat becomes real (`tree_sweep`); `solve_zero_sum` for bigger two-player games such as small poker, with a proof of optimality; `trembling_hand` for good play after mistakes; `cfr` for big trees and three or more players; `possible_play` when payoffs are only known as ranges |
 | **Payoff uncertainty** | payoffs as `[low, high]` intervals: which conclusions are robust, and the few payoffs worth pinning down to settle the rest |
 | **Learning dynamics** | regret matching (→ CCE), swap regret (→ CE), fictitious play, replicator, logit QRE |
 | **MCP server** | all of the above as read-only tools for any MCP client |
@@ -172,6 +172,16 @@ ip.trembling_hand(ip.library.kuhn_tree())                    # good play even af
 ip.trembling_hand(ip.library.kuhn_tree(), own_slips=False)   # ... by players who don't fear their own later mistakes
 big = ip.library.leduc_tree(house=0.05, ranks=6)             # too big for exact methods, and not zero-sum
 ip.cfr(big, rounds=500)["gap"]                               # what both together could still gain
+```
+
+Not sure about a payoff? Give a range, `[low, high]`. Each equilibrium then says if it is `robust`, and `possible_play`
+shows what can happen at all:
+
+```python
+market = ip.load_tree({"players": ["New", "Old"], "root": {"player": "New", "actions": {
+    "stay out": {"payoffs": [0, 10]},
+    "enter": {"player": "Old", "actions": {"share": {"payoffs": [4, [1, 6]]}, "fight": {"payoffs": [-3, 2]}}}}}})
+ip.possible_play(market)["questions"]                        # "How good is 'share' for Old (after enter)? ..."
 ```
 
 Which one to use: `subgame_perfect` first; `solve_zero_sum` for big two-player trees where one wins what the other

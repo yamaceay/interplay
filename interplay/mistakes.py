@@ -78,7 +78,7 @@ def _trembling(tree, slip, max_rows, own_slips=True) -> dict:
         except NotSolved as e:
             raise ValueError(f"no reliable plan for slip = {slip:g}; a larger slip may work ({e})") from None
     equilibria = [{"plan": _said(tree, plan), **part.without_slips(plan), "worst_regret": worst} for _, plan, worst in found]
-    notes = [tree.note] if tree.note else []
+    notes = tree.notes
     coarse = [(e["gap"], e["gap_share"], swing) for e, (_, plan, _) in zip(equilibria, found)
               if e["gap"] > (COARSE * swing if (swing := part.swing(plan)) else COARSE_SHARE * part.spread)]
     if coarse:
