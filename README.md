@@ -169,6 +169,7 @@ where the house keeps 5% of every pot.
 
 ```python
 ip.trembling_hand(ip.library.kuhn_tree())                    # good play even after mistakes, in every situation
+ip.trembling_hand(ip.library.kuhn_tree(), own_slips=False)   # ... by players who don't fear their own later mistakes
 big = ip.library.leduc_tree(house=0.05, ranks=6)             # too big for exact methods, and not zero-sum
 ip.cfr(big, rounds=500)["gap"]                               # what both together could still gain
 ```

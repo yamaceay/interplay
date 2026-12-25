@@ -143,6 +143,26 @@ believable: {'Ann': {'start': 'quiet'}, 'Bob': {'Ann came in': 'share'}}
 
 `trembling_hand` lets everybody slip once in a while. Then Bob really does get to that point sometimes, and has to do what's best for him there.
 
+Should players also fear their *own* later mistakes? Here Ann can take 1 for sure, or a risky path to 1.005 that needs one more good move from Ann:
+
+```python
+path = ip.load_tree({"players": ["Ann", "Bob"], "root": {"player": "Ann", "actions": {
+    "safe": {"payoffs": [1, 0]},
+    "risky": {"player": "Ann", "info": "last step", "actions": {
+        "good": {"payoffs": [1.005, 0]}, "bad": {"payoffs": [0, 0]}}}}}})
+
+for own_slips in (True, False):
+    plan = ip.trembling_hand(path, slip=0.01, own_slips=own_slips)["equilibria"][0]["plan"]
+    print("fears own mistakes:" if own_slips else "trusts own moves:  ", plan["Ann"]["start"])
+```
+
+```output
+fears own mistakes: safe
+trusts own moves:   risky
+```
+
+Both are reasonable. The first is called *extensive-form perfect*, the second *quasi-perfect*.
+
 ### Too big to solve exactly
 
 `cfr` learns by playing a game against itself, thousands of times. It's an approximation, so look at the `gap`: what both players together could still gain by playing better.
