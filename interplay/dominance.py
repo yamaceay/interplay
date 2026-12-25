@@ -6,13 +6,13 @@ Five axes beyond textbook pure-strategy elimination:
 2. *How strongly*: strict vs weak, plus a numeric **margin** (how much payoff
    noise the conclusion survives) and the opponent profiles where it is tight.
 3. *Under uncertainty*: interval payoffs -> **robust** dominance that holds for
-   every payoff realisation in the box.
+   every payoff realization in the box.
 4. *Duality*: every non-dominated strategy gets a **belief witness** (a belief
    about opponents under which it is a best response) -- Pearce's lemma.
 5. *Order*: strict elimination is order-independent; weak elimination is not,
    so we (a) run the canonical maximal-simultaneous version (iterated
    admissibility) and (b) explore the full **elimination graph** of all
-   orders, with memoisation, and report every terminal reduced game.
+   orders, with memoization, and report every terminal reduced game.
 """
 from __future__ import annotations
 
@@ -159,7 +159,7 @@ def dominance_margin(game: Game, i: int, a: int, robust: bool = False) -> float:
 
 
 def best_response_witness(game: Game, i: int, a: int) -> BeliefWitness:
-    """Find a (correlated) belief over opponent profiles maximising
+    """Find a (correlated) belief over opponent profiles maximizing
     min_b E_mu[u_i(a) - u_i(b)]. Slack >= 0 iff a is a best response to some belief
     iff a is NOT strictly dominated by any mixed strategy (Pearce 1984).
 
@@ -265,7 +265,7 @@ class EliminationGraph:
 def elimination_graph(game: Game, kind: Kind = "weak", by: By = "pure",
                       step: Literal["strategy", "player"] = "strategy",
                       max_states: int = 20000, tol: float = TOL) -> EliminationGraph:
-    """Explore every elimination order (DFS over reduced games, memoised).
+    """Explore every elimination order (DFS over reduced games, memoized).
 
     step='strategy': each edge removes one dominated strategy.
     step='player'  : each edge removes all currently dominated strategies of one

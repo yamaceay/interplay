@@ -78,7 +78,7 @@ def regret_matching(game: Game, iters: int = 5000, swap: bool = False, plus: boo
         for i in range(n):
             Rp = np.maximum(R[i], 0)
             if swap:
-                # Internal-regret matching: P = R+/c with a COMMON normaliser c, so
+                # Internal-regret matching: P = R+/c with a COMMON normalizer c, so
                 # that a stationary x makes the Blackwell condition hold exactly.
                 m = shape[i]
                 np.fill_diagonal(Rp, 0)

@@ -6,7 +6,7 @@ Two questions, both answered for *every* payoff in the ranges at once:
     at ends that a plan and a deviation both reach cancel out, so the worst case is exact, and one
     pass over the tree finds it. Works with hidden moves too.
   * ``possible_play``: which moves can be best at all, and which certainly are? Only if nothing
-    is hidden. Passing plain ranges upwards would be wrong: what one player gets depends on what
+    is hidden. Passing plain ranges upward would be wrong: what one player gets depends on what
     another wants. So every end keeps its own ranges, and each choice on the way up raises their
     lower limits to what the mover can get elsewhere. That is exact.
 """
@@ -17,6 +17,7 @@ import math
 
 import numpy as np
 
+from .proof import _proof
 from .traits import _named
 from .tree import CHANCE, END, GameTree, _own_games
 
@@ -27,18 +28,40 @@ MAX_QUESTIONS = 20
 # ------------------------------------------------------------- given plans
 def _robustness(tree: GameTree, plans: list) -> list[dict]:
     """For each plan: does it stay subgame perfect for all payoffs in the ranges? If not, who could
-    gain most, and where? One-step reasoning is enough: if nobody can gain within any part that is a
-    game of its own while the rest goes as planned, nobody can gain at all."""
-    P, starts = len(plans), _own_games(tree)
-    ends = np.stack([tree.U_low, tree.U_high, tree.material_low, tree.material_high])
-    tol = 1e-7 * max(1.0, float(np.abs(ends[:2]).max()))
-    most, who, where = np.full(P, tol), np.full(P, -1), np.zeros(P, int)
-    worth: dict = {}                                              # node -> what follows is worth: [low, high, ...] x plan x player
+    gain most, and where?"""
+    tol = 1e-7 * max(1.0, float(np.abs(tree.U_low).max()), float(np.abs(tree.U_high).max()))
+    most, where, got = _largest_gains(tree, plans, tree.U_low, tree.U_high, tree.material_low, tree.material_high)
+    return [{"payoff_ranges": {p: [float(a), float(b)] for p, a, b in zip(tree.players, *worth)}, "robust": bool(m.max() <= tol),
+             **({"weak_point": _where(tree, m, w)} if m.max() > tol else {})} for m, w, worth in zip(most, where, got)]
+
+
+def _proofs(tree: GameTree, plans: list) -> list[dict]:
+    """Subgame perfection of each plan at the payoffs as they are (midpoints, if they are ranges)."""
+    if not plans:
+        return []
+    most, where, _ = _largest_gains(tree, plans, tree.U, tree.U)
+    return [_proof(tree, "subgame perfect", m, _where(tree, m, w)) for m, w in zip(most, where)]
+
+
+def _where(tree, most, where) -> dict:
+    i = int(most.argmax())
+    at = " > ".join(tree.nodes[where[i]].path) or "start"
+    return {"player": tree.players[i], "at": at, "from": at, "could_gain": float(most[i])}
+
+
+def _largest_gains(tree: GameTree, plans: list, *ends):
+    """(plan x player: the largest gain; the node where that part starts; per plan, what ``ends[2:]``
+    are worth at the start). ``ends[0]`` and ``ends[1]`` are the lowest and highest payoffs. One-step
+    reasoning is enough: if nobody can gain within any part that is a game of its own while the rest
+    goes as planned, nobody can gain at all."""
+    P, starts, ends = len(plans), _own_games(tree), np.stack(ends)
+    most, where = np.zeros((P, tree.n)), np.zeros((P, tree.n), int)
+    worth: dict = {}                                              # node -> what follows is worth: ends x plan x player
     odds: dict = {}                                               # node -> plan x action
 
     def gains(gain, i, k):
-        better = gain > most
-        most[better], who[better], where[better] = gain[better], i, k
+        better = gain > most[:, i]
+        most[better, i], where[better, i] = gain[better], k
     for k in range(len(tree.nodes) - 1, -1, -1):
         x = tree.nodes[k]
         if x.player == END:
@@ -60,14 +83,8 @@ def _robustness(tree: GameTree, plans: list) -> list[dict]:
             done = range(k + 1, x.last + 1)
         for c in done:                                            # nobody needs these any more
             worth.pop(c, None), odds.pop(c, None)
-    out = []
-    for r in range(P):
-        got = worth[0][2:, min(r, worth[0].shape[1] - 1)]
-        out.append({"payoff_ranges": {p: [float(a), float(b)] for p, a, b in zip(tree.players, *got)}, "robust": bool(who[r] < 0)})
-        if who[r] >= 0:
-            out[-1]["weak_point"] = {"player": tree.players[who[r]], "from": " > ".join(tree.nodes[where[r]].path) or "start",
-                                     "could_gain": float(most[r])}
-    return out
+    root = np.broadcast_to(worth[0], (len(ends), P, tree.n))
+    return most, where, [root[2:, r] for r in range(P)]
 
 
 def _part_gains(tree, root, starts, odds, worth, P):

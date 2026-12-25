@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0 (2026-12-25)
+
+- **Start with `analyze`:** it now takes game trees too. It picks the solver that fits, says why, and adds empty threats, uncertain payoffs, play after mistakes and what a mediator could achieve, where they apply. `interplay analyze tree.json`, `interplay demo kuhn`, and `analyze_tree` in the MCP server.
+- **One kind of proof:** every tree solver returns a `proof` with the same fields: the kind of `equilibrium`, which deviations it `rules_out`, what each player `could_gain`, the `most` anybody could gain, its `share` of the payoff range, and whether it is `exact`. New for `subgame_perfect`, which had no numbers before.
+- **Still there, to be removed in 1.0:** `gap`, `gap_share`, `worst_regret` and the top-level `could_gain` in the results of tree solvers; `gain` and `from` in the `weak_point` of trees (now `could_gain` and `at`); `favours` (now `favors`). Note that `gap` was the sum over all players in some solvers and the largest single gain in others; `most` is always the largest.
+
 ## 0.11.0 (2026-12-25)
 
 - **Mediators in trees:** `mediator` finds the best a trusted mediator can do by giving players private advice, move by move, that everybody wants to follow (extensive-form correlated equilibrium). Exact, with luck, hidden moves and any number of players, for small trees.

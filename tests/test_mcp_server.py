@@ -26,9 +26,9 @@ TOOLS = {"analyze_game", "check_strategy", "eliminate_dominated", "elimination_o
          "find_equilibria", "correlated_equilibrium", "pareto_tradeoff", "pareto_frontier",
          "bargaining_solution", "apply_traits", "trait_sweep",
          "unknown_traits", "belief_sweep", "repeated_game", "repeated_strategies",
-         "learn_strategy", "best_reply", "solve_tree", "solve_zero_sum_tree", "learn_tree", "trembling_hand", "mediate_tree", "tree_sweep",
+         "learn_strategy", "best_reply", "solve_tree", "solve_zero_sum_tree", "learn_tree", "trembling_hand", "mediate_tree", "analyze_tree", "tree_sweep",
          "payoff_sensitivity", "simulate_dynamics", "list_library_games", "get_game_spec"}
-GAME_TOOLS = sorted(TOOLS - {"list_library_games", "solve_tree", "solve_zero_sum_tree", "learn_tree", "trembling_hand", "mediate_tree", "tree_sweep"})
+GAME_TOOLS = sorted(TOOLS - {"list_library_games", "solve_tree", "solve_zero_sum_tree", "learn_tree", "trembling_hand", "mediate_tree", "analyze_tree", "tree_sweep"})
 KINDS = [{"name": "kind", "theta": 0.8}, {"name": "selfish", "theta": 0}]
 CAFE = json.load(open(os.path.join(ROOT, "examples", "price_war_spec.json")))
 
@@ -175,12 +175,12 @@ async def test_tradeoff_via_mcp(client):
     vals = []
     for a in (0, 0.25, 0.5, 0.75, 1):
         out = await ok(client, "pareto_tradeoff", {"game": "chicken", "alpha": a})
-        assert out["pareto_verified"] and out["favours"] == "P1"
+        assert out["pareto_verified"] and out["favors"] == "P1"
         vals.append(out["payoffs"]["P1"])
     assert vals == sorted(vals) and vals[0] == pytest.approx(2) and vals[-1] == pytest.approx(7)
     named = await ok(client, "pareto_tradeoff",
                      {"game": CAFE, "alpha": 1, "player_a": "Café B", "player_b": "Café A", "over": "pure"})
-    assert named["favours"] == "Café B"
+    assert named["favors"] == "Café B"
     w = await ok(client, "pareto_tradeoff", {"game": "three_player_public_goods", "weights": [1, 1, 1]})
     assert "alpha" not in w
 

@@ -119,7 +119,7 @@ def test_three_player_weights():
 def test_players_argument_in_three_player_game():
     g = lib.three_player_public_goods()
     r = ip.pareto_tradeoff(g, 1.0, players=(2, 0), over="pure")
-    assert r["favours"] == "P3"
+    assert r["favors"] == "P3"
 
 
 # ------------------------------------------------------------------ errors

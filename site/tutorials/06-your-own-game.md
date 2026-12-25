@@ -90,7 +90,7 @@ interplay repeat game.json --target Wait Wait          # what if you meet again?
 
 ## From an AI assistant
 
-interplay has an MCP server, so an assistant such as Claude can solve games with real maths instead of guessing. It needs Python 3.11 or newer.
+interplay has an MCP server, so an assistant such as Claude can solve games with real math instead of guessing. It needs Python 3.11 or newer.
 
 ```sh
 pip install "interplay[mcp]"

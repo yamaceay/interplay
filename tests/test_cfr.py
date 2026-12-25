@@ -96,7 +96,7 @@ def test_joint_play_is_a_coarse_correlated_equilibrium():
     mu = sum(w * np.outer(*x) for w, x in zip(weight, kept)) / weight.sum()
     gain = max((U[..., 0] * mu.sum(0)).sum(1).max() - (U[..., 0] * mu).sum(), 0) + \
         max((U[..., 1] * mu.sum(1)[:, None]).sum(0).max() - (U[..., 1] * mu).sum(), 0)
-    assert out["joint_gap"] == pytest.approx(gain, abs=1e-9)
+    assert sum(out["joint_could"]) == pytest.approx(gain, abs=1e-9)
     assert out["joint_payoffs"] == pytest.approx([(U[..., i] * mu).sum() for i in (0, 1)])
 
 

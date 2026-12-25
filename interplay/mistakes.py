@@ -23,6 +23,7 @@ from scipy.optimize import linprog
 from scipy.sparse import coo_matrix, csr_matrix, hstack, identity, vstack
 
 from .counterfactual import _Ends
+from .proof import _proof
 from .sequence import MAX_LEMKE, NotSolved, NotZeroSum, _check_zero_sum, _flow, _lemke, _optimal, _Part
 from .traits import _named
 from .tree import GameTree, _said
@@ -77,7 +78,9 @@ def _trembling(tree, slip, max_rows, own_slips=True) -> dict:
             found = _lemke(part, max_rows=max_rows)
         except NotSolved as e:
             raise ValueError(f"no reliable plan for slip = {slip:g}; a larger slip may work ({e})") from None
-    equilibria = [{"plan": _said(tree, plan), **part.without_slips(plan), "worst_regret": worst} for _, plan, worst in found]
+    equilibria = [{"plan": _said(tree, plan), **part.without_slips(plan), "worst_regret": worst,
+                    "proof": _proof(tree, "extensive-form perfect" if own_slips else "quasi-perfect", part.regrets(plan)[1])}
+                   for _, plan, worst in found]
     notes = tree.notes
     coarse = [(e["gap"], e["gap_share"], swing) for e, (_, plan, _) in zip(equilibria, found)
               if e["gap"] > (COARSE * swing if (swing := part.swing(plan)) else COARSE_SHARE * part.spread)]
@@ -115,16 +118,21 @@ class _Slippery(_Part):
         return self.judge(plan)
 
     def judge(self, plan):
+        x, regrets = self.regrets(plan)
+        return self.ends.payoffs(x, self.ends.U), plan, max(regrets)
+
+    def regrets(self, plan):
+        """(weights of what happens, per player: the most to gain in a single situation, once there)"""
         ends, meant = self.ends, self._sigma(plan, 0.0)
         x, later = self._really(plan)
-        worst = 0.0
+        worst = [0.0, 0.0]
         for i, p in enumerate(ends.players):
             if not len(p.n):
                 continue
             worth, reach = p.values(ends.gains(x, i), later[i])[1], p.values(ends.gains(x, i, np.ones(len(ends.U))), meant[i])[1]
             best = np.maximum.reduceat(worth[1:], p.first - 1) - np.add.reduceat((worth * meant[i])[1:], p.first - 1)
-            worst = max(worst, float((best / reach[p.first]).max()))
-        return ends.payoffs(x, ends.U), plan, worst
+            worst[i] = max(0.0, float((best / reach[p.first]).max()))
+        return x, worst
 
     def _really(self, plan):
         """What happens, slips included: weights, and how players expect themselves to go on."""

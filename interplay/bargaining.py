@@ -4,7 +4,7 @@ Where ``tradeoff`` measures distance from each player's *best* outcome, bargaini
 measures gains over what each player gets if talks fail, the disagreement point d
 (by default the maxmin values). With S_d = {u in S : u >= d} and weights w:
 
-  * ``nash``: maximise prod_i (u_i - d_i)^w_i. Rescaling a player's payoffs, or
+  * ``nash``: maximize prod_i (u_i - d_i)^w_i. Rescaling a player's payoffs, or
     removing outcomes that were not chosen, does not change the answer; w is the
     bargaining power.
   * ``kalai_smorodinsky``: gains proportional to w_i * (ideal_i - d_i), where
@@ -19,7 +19,7 @@ least their maxmin value.
 
 Two conventions make every answer Pareto-optimal, not just weakly so:
 players who cannot gain over d anywhere in S_d are left out of the rule, and any
-payoff still available afterwards is handed out by a final LP that lowers nobody.
+payoff still available afterward is handed out by a final LP that lowers nobody.
 That LP can break exact proportionality for the last two rules.
 """
 from __future__ import annotations
@@ -61,7 +61,7 @@ class _Feasible:
 
 
 def _mix(G: np.ndarray, w: np.ndarray, lam: np.ndarray) -> np.ndarray:
-    """Maximise w . log(lam @ G) over the simplex. SLSQP gets close; its stopping rule
+    """Maximize w . log(lam @ G) over the simplex. SLSQP gets close; its stopping rule
     ignores players with tiny weights, so finish with exact line searches that move
     probability from the worst outcome in use to the best one."""
     res = minimize(lambda l: -w @ np.log(np.maximum(l @ G, 1e-12)), lam,
@@ -94,7 +94,7 @@ def _mix(G: np.ndarray, w: np.ndarray, lam: np.ndarray) -> np.ndarray:
 
 
 def _nash(F: _Feasible, w: np.ndarray, act: np.ndarray, span: np.ndarray):
-    """Maximise sum_i w_i log(gain_i) by simplicial decomposition.
+    """Maximize sum_i w_i log(gain_i) by simplicial decomposition.
 
     Keep a few outcomes, solve the small smooth problem over their mixtures, then
     ask one LP for the outcome that most improves on it. That LP is also the
@@ -196,5 +196,5 @@ def bargaining_solution(game: Game, rule: Rule = "nash", alpha: float = 0.5,
         out["optimality_gap"] = gap
     if weights is None:
         out["alpha"] = float(alpha)
-        out["favours"] = game.players[players[0]]
+        out["favors"] = out["favours"] = game.players[players[0]]
     return out

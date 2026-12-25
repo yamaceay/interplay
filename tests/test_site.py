@@ -51,7 +51,7 @@ def test_kindness_threshold():
 
 
 def test_trust_threshold():
-    # generous (0.8, but not towards a defector): q(3 + 2.4) + 0 > q(5) + (1 - q), so q > 5/7
+    # generous (0.8, but not toward a defector): q(3 + 2.4) + 0 > q(5) + (1 - q), so q > 5/7
     assert call("trust", PD, 0.8, 1)["thresholds"] == pytest.approx([5 / 7])
     assert call("trust", PD, 0.8, None)["thresholds"] == []
 

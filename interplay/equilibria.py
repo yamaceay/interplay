@@ -218,7 +218,7 @@ def pareto_pure(game: Game) -> list[tuple[int, ...]]:
 # ------------------------------------------------------------------ Stackelberg
 def stackelberg(game: Game, leader: int = 0) -> dict:
     """Optimal mixed commitment for the leader in a 2-player game (follower breaks
-    ties in the leader's favour) -- one LP per follower action (Conitzer & Sandholm 2006)."""
+    ties in the leader's favor) -- one LP per follower action (Conitzer & Sandholm 2006)."""
     if game.n != 2:
         raise ValueError("2-player only")
     f = 1 - leader

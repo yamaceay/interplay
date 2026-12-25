@@ -183,7 +183,8 @@ def test_ultimatum_threat():
     eq, = ip.subgame_perfect(tree)["equilibria"]
     assert eq["payoffs"] == {"Proposer": 8, "Responder": 2}
     threat = next(e for e in ip.empty_threats(tree) if e["profile"][0] == "Fair")
-    assert threat["weak_point"] == {"player": "Responder", "at": "after Greedy", "says": "Refuse", "would_do": "Accept", "gain": 2}
+    assert threat["weak_point"] == {"player": "Responder", "at": "after Greedy", "says": "Refuse", "would_do": "Accept",
+                                    "gain": 2, "could_gain": 2}
     # envious responders mean it: 2 - 6 * envy < 0
     out = ip.tree_sweep(tree, "envy")
     assert out["thresholds"] == pytest.approx([1 / 3])

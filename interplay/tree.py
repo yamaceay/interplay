@@ -19,7 +19,7 @@ indistinguishable to them, so they must offer the same actions and get the same 
 Players never forget what they knew or did (perfect recall); other trees are refused.
 
 ``subgame_perfect`` keeps only equilibria in which every threat would be carried out. It
-works upwards: take the smallest parts of the tree that are games of their own, find
+works upward: take the smallest parts of the tree that are games of their own, find
 their equilibria, put their values in place, repeat. If nobody ever moves without seeing
 everything, each part is a single decision and this is backward induction.
 """
@@ -392,7 +392,7 @@ class _Solver:
         elif len(active) > 2:
             self._note("with more than 2 players choosing at once, only pure equilibria are searched, so some may be missing; "
                        "cfr also finds approximate mixed plans")
-        return [(game.expected_payoffs(s), self._behaviour(plans, s)) for s in found]
+        return [(game.expected_payoffs(s), self._behavior(plans, s)) for s in found]
 
     def _sequence_form(self, root, values):
         """(solutions, why there are none) for a part that is too large for a table but has only two
@@ -447,7 +447,7 @@ class _Solver:
         if text not in self.notes:
             self.notes.append(text)
 
-    def _behaviour(self, plans, sigma):
+    def _behavior(self, plans, sigma):
         """Mixed plans as probabilities per situation (possible because of perfect recall)."""
         out = {}
         for options, x in zip(plans, sigma):
@@ -496,7 +496,7 @@ def subgame_perfect(tree: GameTree, max_support_size: int = 14) -> dict:
     that starts a game of its own, even in those the plan itself avoids.
 
     Each of the ``equilibria`` has the ``plan`` (per player and situation: an action, or
-    probabilities), the ``outcomes`` it leads to, and expected ``payoffs``. A situation that a
+    probabilities), the ``outcomes`` it leads to, expected ``payoffs``, and the ``proof`` (see proof.py). A situation that a
     player's own earlier choice rules out may be missing from the plan: any action does there.
 
     All pure equilibria are found and, where at most two players choose without seeing
@@ -515,11 +515,11 @@ def subgame_perfect(tree: GameTree, max_support_size: int = 14) -> dict:
 
 
 def _perfect(tree, s: _Solver) -> dict:
-    from .ranges import _robustness
+    from .ranges import _proofs, _robustness
     notes = s.notes + tree.notes
     plans = [plan for _, plan in s.solutions]
     more = _robustness(tree, plans) if tree.has_ranges else [{}] * len(plans)
-    return {"equilibria": [{**_describe(tree, plan), **m} for plan, m in zip(plans, more)],
+    return {"equilibria": [{**_describe(tree, plan), "proof": p, **m} for plan, p, m in zip(plans, _proofs(tree, plans), more)],
             "perfect_information": tree.perfect_information, "truncated": s.truncated,
             **({"notes": notes} if notes else {})}
 
@@ -575,7 +575,8 @@ def _weak_point(tree, plan, tol) -> dict:
             a = plan.get(x.info, best)
             if v[best, x.player] > v[a, x.player] + tol:
                 return {"player": tree.players[x.player], "at": tree.infos[x.info].name, "says": x.actions[a],
-                        "would_do": x.actions[best], "gain": float(v[best, x.player] - v[a, x.player])}
+                        "would_do": x.actions[best], "gain": float(v[best, x.player] - v[a, x.player]),
+                        "could_gain": float(v[best, x.player] - v[a, x.player])}
             V[k] = v[a]
     raise RuntimeError("no weak point found")                     # cannot happen: it would be subgame perfect
 

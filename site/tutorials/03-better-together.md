@@ -2,7 +2,7 @@
 
 A shared signal can beat every selfish equilibrium. And if you can make a deal, how do you split it?
 
-Two drivers race towards each other. **Swerve** is safe, **Straight** wins if the other swerves, and two straights are a disaster. This is the game of *Chicken*, and it comes with the package.
+Two drivers race toward each other. **Swerve** is safe, **Straight** wins if the other swerves, and two straights are a disaster. This is the game of *Chicken*, and it comes with the package.
 
 ```python
 import interplay as ip

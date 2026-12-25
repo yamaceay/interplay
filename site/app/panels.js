@@ -134,7 +134,7 @@ const Panels = {
 
   traits: {
     title: "Kindness",
-    python: (g, s) => `ip.trait_sweep(game, -1, 1.5)            # where behaviour changes\nip.trait_equilibria(game, theta=${s.theta ?? 0})`,
+    python: (g, s) => `ip.trait_sweep(game, -1, 1.5)            # where behavior changes\nip.trait_equilibria(game, theta=${s.theta ?? 0})`,
     async show(root, g, s, changed) {
       s.theta ??= 0;
       const sweep = await Py.call("traits", g, -1, 1.5);
@@ -196,7 +196,7 @@ const Panels = {
             put(out, el("p", { class: "verdict" }, seg.pure.length === 0 ? "No stable outcome without randomness." : seg.pure.length === 1 ? "One stable outcome:" : `${seg.pure.length} stable outcomes. Which one happens is up to expectations:`),
               el("ul", { class: "facts" }, seg.pure.map((e) => el("li", {}, line(e, 0) + "; " + line(e, 1) + ".")))); } });
         put(box, chart.node, out,
-          r.thresholds.length ? el("p", { class: "detail" }, `Behaviour changes at ${r.thresholds.map(pct).join(" and ")}.`) : el("p", { class: "detail" }, "The odds make no difference here."),
+          r.thresholds.length ? el("p", { class: "detail" }, `Behavior changes at ${r.thresholds.map(pct).join(" and ")}.`) : el("p", { class: "detail" }, "The odds make no difference here."),
           rangeTable(["Share", "Stable outcomes"], segments, pct, (x) => [x.pure.map((e) => line(e, 0) + "; " + line(e, 1)).join(" — or — ") || "none"]));
         chart.update();
       };
